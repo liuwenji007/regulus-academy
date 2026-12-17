@@ -156,7 +156,7 @@ Phase 0 ✅   Phase 1 ✅   Phase 1.5 ✅   Phase 2 ✅   Phase 3 ✅   Phase 4 
 - **Embedding + 向量 RAG** — 主线不做运行时全库检索，也不强制第二个 Embedding Key。用户资料在建课时写入节点字段；助教只对当前课已挂资料做词面召回
 - **FTS5 全文检索** — 中文分词代价高，且不必要
 - **「文件库索引」** — `domain.Distill` 已 map-reduce 全文过材料，建课不需要索引层
-- **在 MCP 内跑教学** — 宿主 Agent 驱动讲练批会绕开 `regulus-coach/prompts/phase_*.md` 节拍；MCP 只读 + Web 深链 handoff
+- **宿主绕过 Regulus 状态机自行教学** — 讲练批必须走 Regulus 的阶段与校验（Web 或 DSH 插件工具）；MCP 仍只读，并用 Web 深链交接
 
 ---
 

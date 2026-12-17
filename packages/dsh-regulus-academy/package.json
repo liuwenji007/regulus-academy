@@ -1,0 +1,61 @@
+{
+  "name": "dsh-regulus-academy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Regulus Academy for DeepSeek Harness: bounded lessons, practice, and lighting nodes in a learning workspace.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22",
+    "dsh": ">=0.2.2-0 <0.3.0-0"
+  },
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "assets",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "sync-assets": "node scripts/sync-assets.mjs",
+    "prebuild": "node scripts/sync-assets.mjs",
+    "build": "tsdown",
+    "pretypecheck": "node scripts/sync-assets.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "pretest": "node scripts/sync-assets.mjs",
+    "test": "vitest run",
+    "lint": "biome check src test scripts"
+  },
+  "dependencies": {
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.8",
+    "@types/node": "^22.19.3",
+    "@types/react": "^18.3.18",
+    "json-schema-to-ts": "^3.1.1",
+    "tsdown": "^0.16.8",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}

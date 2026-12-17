@@ -1,6 +1,9 @@
 # 依赖
 node_modules/
 web/node_modules/
+packages/dsh-regulus-academy/node_modules/
+packages/dsh-regulus-academy/lib/
+packages/dsh-regulus-academy/assets/
 web/dist/
 apps/docs/public/
 apps/docs/.vitepress/dist/

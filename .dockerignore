@@ -1,4 +1,5 @@
 .git
+packages/
 data/
 *.db
 web/node_modules/

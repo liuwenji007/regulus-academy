@@ -1,0 +1,37 @@
+name: DSH Plugin
+
+on:
+  push:
+    branches: [main, feat/dsh-plugin]
+    paths:
+      - 'packages/dsh-regulus-academy/**'
+      - 'regulus-coach/**'
+      - '.github/workflows/dsh-plugin.yml'
+  pull_request:
+    paths:
+      - 'packages/dsh-regulus-academy/**'
+      - 'regulus-coach/**'
+      - '.github/workflows/dsh-plugin.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/dsh-regulus-academy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: packages/dsh-regulus-academy/pnpm-lock.yaml
+      - run: pnpm install --ignore-workspace --frozen-lockfile
+      - run: pnpm sync-assets
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
