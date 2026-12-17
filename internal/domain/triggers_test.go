@@ -43,6 +43,24 @@ func TestMatchTriggerSkipMastery(t *testing.T) {
 	if MatchTrigger(triggerCategorySkipMastery, "还没完全掌握，能再讲讲吗") {
 		t.Fatal("否定掌握不应匹配")
 	}
+	if MatchTrigger(triggerCategorySkipMastery, "None和null是差不多还是undefined") {
+		t.Fatal("比较提问里的「差不多」不应匹配")
+	}
+	if MatchTrigger(triggerCategorySkipMastery, "None和null是差不多了还是undefined") {
+		t.Fatal("比较提问里的「差不多了」不应匹配")
+	}
+	if !MatchTrigger(triggerCategorySkipMastery, "差不多") {
+		t.Fatal("整句「差不多」应匹配")
+	}
+	if !MatchTrigger(triggerCategorySkipMastery, "差不多。") {
+		t.Fatal("带句号的「差不多。」应匹配")
+	}
+	if !MatchTrigger(triggerCategorySkipMastery, "差不多了，下一节吧") {
+		t.Fatal("「差不多了」仍应匹配")
+	}
+	if !MatchTrigger(triggerCategorySkipMastery, "已经掌握了，还是下一节吧") {
+		t.Fatal("申请掌握里的「还是」不应被排除")
+	}
 }
 
 func TestMatchTriggerStartNext(t *testing.T) {

@@ -84,8 +84,9 @@ func matchTriggerRule(rule triggerRule, msg string) bool {
 			return false
 		}
 	}
+	exactMsg := strings.TrimRight(low, "。．.")
 	for _, t := range rule.Exact {
-		if t != "" && low == strings.ToLower(strings.TrimSpace(t)) {
+		if t != "" && exactMsg == strings.ToLower(strings.TrimSpace(t)) {
 			return true
 		}
 	}

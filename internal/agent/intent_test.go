@@ -55,6 +55,18 @@ func TestWantsSkipMastery(t *testing.T) {
 	if wantsSkipMastery("怎么掌握 channel") {
 		t.Fatal("普通提问不应触发")
 	}
+	if wantsSkipMastery("None和null是差不多还是undefined") {
+		t.Fatal("比较提问里的「差不多」不应触发申请掌握")
+	}
+	if wantsSkipMastery("None和null是差不多了还是undefined") {
+		t.Fatal("比较提问里的「差不多了」不应触发申请掌握")
+	}
+	if !wantsSkipMastery("差不多") {
+		t.Fatal("单独发送「差不多」仍应视为申请掌握")
+	}
+	if !wantsSkipMastery("差不多。") {
+		t.Fatal("带句号的「差不多。」仍应视为申请掌握")
+	}
 	if wantsSkipMastery("还没完全掌握，能再讲讲吗") {
 		t.Fatal("否定掌握不应触发跳过")
 	}

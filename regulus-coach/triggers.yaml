@@ -65,11 +65,12 @@ real_world:
     - 怎么落地
 
 skip_mastery:
+  exact:
+    - 差不多
   contains:
     - 申请完成
     - 申请评估
     - 差不多了
-    - 差不多
     - 已经掌握
     - 已掌握
     - 我都掌握了
@@ -87,6 +88,8 @@ skip_mastery:
     - 结束本章
     - 结束本节
   exclude_contains:
+    - 差不多还是
+    - 差不多了还是
     - 没掌握
     - 未掌握
     - 还不
