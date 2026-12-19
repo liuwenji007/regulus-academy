@@ -6,11 +6,13 @@ on:
     paths:
       - 'packages/dsh-regulus-academy/**'
       - 'regulus-coach/**'
+      - 'web/src/**'
       - '.github/workflows/dsh-plugin.yml'
   pull_request:
     paths:
       - 'packages/dsh-regulus-academy/**'
       - 'regulus-coach/**'
+      - 'web/src/**'
       - '.github/workflows/dsh-plugin.yml'
 
 jobs:
