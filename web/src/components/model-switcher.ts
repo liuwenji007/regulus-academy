@@ -1,4 +1,5 @@
 import { activateLLMProfile, ApiError, type LLMConfigResponse, type LLMProfileView } from '../lib/api'
+import { isEmbeddedApp } from '../lib/app-hash'
 import { iconChevronRight } from '../lib/icons'
 
 let bound = false
@@ -9,6 +10,10 @@ export function setOnLLMChanged(fn: () => void): void {
 }
 
 export function renderLLMSwitcher(info: LLMConfigResponse | LLMInfoLike): string {
+  if (isEmbeddedApp()) {
+    const label = info.model || 'DSH 当前模型'
+    return `<div class="sidebar-llm-badge sidebar-llm-badge--ok">${escapeHtml(label)}</div>`
+  }
   if (!info.configured) {
     return `<div class="sidebar-llm-switcher">
       <a href="#/settings/model" class="sidebar-llm-badge sidebar-llm-badge--warn">LLM 未配置 · 去设置</a>
@@ -56,6 +61,10 @@ type LLMInfoLike = {
   configured: boolean
   profiles?: LLMProfileView[]
   activeProfileId?: string
+}
+
+export function resetModelSwitcher(): void {
+  bound = false
 }
 
 export function bindModelSwitcher(root: HTMLElement): void {

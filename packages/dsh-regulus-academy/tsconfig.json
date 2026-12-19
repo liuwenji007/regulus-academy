@@ -14,5 +14,6 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "../../web/src"],
+  "exclude": ["../../web/src/**/*.test.ts"]
 }

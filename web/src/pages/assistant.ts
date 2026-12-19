@@ -1,3 +1,4 @@
+import { currentHash } from '../lib/app-hash'
 import { AssistantController } from '../lib/assistant-controller'
 import { assistantLoadingHtml } from '../lib/assistant-render'
 import { isAssistantRoute } from '../lib/assistant-route'
@@ -74,7 +75,7 @@ export async function renderAssistant(container: HTMLElement, sessionId?: string
   const gen = ++assistantRenderGen
   const stale = () => gen !== assistantRenderGen
 
-  const hashQuery = location.hash.includes('?') ? location.hash.split('?')[1] : ''
+  const hashQuery = currentHash().includes('?') ? currentHash().split('?')[1] : ''
   const params = new URLSearchParams(hashQuery)
   const forceNew = params.get('new') === '1'
 

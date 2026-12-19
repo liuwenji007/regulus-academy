@@ -7,7 +7,7 @@
   "license": "Apache-2.0",
   "engines": {
     "node": ">=22",
-    "dsh": ">=0.2.2-0 <0.3.0-0"
+    "dsh": ">=0.2.2-0 <0.4.0-0"
   },
   "main": "./lib/index.js",
   "exports": {
@@ -24,7 +24,7 @@
   "scripts": {
     "sync-assets": "node scripts/sync-assets.mjs",
     "prebuild": "node scripts/sync-assets.mjs",
-    "build": "tsdown",
+    "build": "tsdown && cp src/host/schema.sql lib/schema.sql",
     "pretypecheck": "node scripts/sync-assets.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "pretest": "node scripts/sync-assets.mjs",
@@ -36,6 +36,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.8",
+    "dompurify": "^3.4.8",
+    "marked": "^18.0.4",
+    "vis-data": "^8.0.3",
+    "vis-network": "^10.1.0",
     "@types/node": "^22.19.3",
     "@types/react": "^18.3.18",
     "json-schema-to-ts": "^3.1.1",

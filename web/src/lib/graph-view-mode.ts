@@ -1,3 +1,5 @@
+import { currentHash } from './app-hash'
+
 export type GraphViewMode = 'galaxy' | 'outline'
 
 export const GRAPH_VIEW_MODE_KEY = 'regulus:graphViewMode'
@@ -23,7 +25,7 @@ export function setGraphViewMode(mode: GraphViewMode): void {
 /** URL `?view=` 优先，否则读 localStorage */
 export function resolveGraphViewMode(): GraphViewMode {
   try {
-    const hash = location.hash.slice(1) || '/'
+    const hash = currentHash().slice(1) || '/'
     const query = hash.includes('?') ? hash.split('?')[1] : ''
     if (query) {
       const view = new URLSearchParams(query).get('view')

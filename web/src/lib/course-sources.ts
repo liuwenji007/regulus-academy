@@ -1,3 +1,4 @@
+import { currentHash } from './app-hash'
 import { addDomainSource, listDomainSources, type DomainSourceMeta } from './api'
 import { fetchCloudInfo, isCloudDeployment } from './cloud'
 import { setAsideOpen } from '../components/aside-panel'
@@ -208,7 +209,7 @@ export async function mountCourseSources(root: HTMLElement, domainId: string): P
   window.addEventListener(
     'hashchange',
     () => {
-      if (!location.hash.includes(`/tree/${domainId}`)) teardown?.()
+      if (!currentHash().includes(`/tree/${domainId}`)) teardown?.()
     },
     { signal }
   )

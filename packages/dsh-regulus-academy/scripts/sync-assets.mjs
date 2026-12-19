@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, rmSync } from 'node:fs'
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -12,3 +12,13 @@ mkdirSync(assets, { recursive: true })
 for (const name of ['domains', 'prompts', 'schemas']) {
   cpSync(resolve(coach, name), resolve(assets, name), { recursive: true })
 }
+cpSync(resolve(coach, 'triggers.yaml'), resolve(assets, 'triggers.yaml'))
+const css = readFileSync(resolve(pkg, '../../web/src/style.css'), 'utf8')
+const visCss = readFileSync(
+  resolve(pkg, 'node_modules/vis-network/styles/vis-network.min.css'),
+  'utf8',
+)
+writeFileSync(
+  resolve(pkg, 'src/client/product-css.ts'),
+  `export const productCss = ${JSON.stringify(`${css}\n${visCss}`)}\n`,
+)

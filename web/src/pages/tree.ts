@@ -1,3 +1,4 @@
+import { currentHash } from '../lib/app-hash'
 import {
   getDomainTree,
   getUserProgress,
@@ -124,7 +125,7 @@ function readTreeFocus(domainId: string): TreeFocusState | null {
 
 /** 深链 `#/tree/{id}?node=` 指定的节点（MCP open_session_link 等） */
 function readDeepLinkNodeKey(): string {
-  const hash = location.hash.slice(1) || ''
+  const hash = currentHash().slice(1) || ''
   const q = hash.includes('?') ? hash.split('?')[1] : ''
   return new URLSearchParams(q).get('node')?.trim() ?? ''
 }

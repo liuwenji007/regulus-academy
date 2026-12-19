@@ -1,5 +1,6 @@
 import { iconChannels, iconModel, iconSettings, iconSparkles, iconChevronRight } from '../lib/icons'
 import { setBreadcrumb, updateSidebar } from '../components/layout'
+import { isEmbeddedApp } from '../lib/app-hash'
 import { fetchCloudInfo, isCloudDeployment, type CloudInfo } from '../lib/cloud'
 import { escapeHtml } from '../lib/utils'
 
@@ -66,6 +67,7 @@ export async function renderSettings(container: HTMLElement): Promise<void> {
 
   const info = await fetchCloudInfo()
   const cloud = isCloudDeployment(info)
+  const embedded = isEmbeddedApp()
 
   const imRow = cloud
     ? settingsRowDisabled({
@@ -105,21 +107,25 @@ export async function renderSettings(container: HTMLElement): Promise<void> {
       ${cloud ? cloudBanner(info) : ''}
 
       <nav class="settings-list" aria-label="设置项">
-        ${settingsRowLink({
-          href: '#/settings/model',
-          icon: iconModel(),
-          title: 'AI 模型',
-          desc: 'API Key、提供商与模型名称；左下角可快速切换',
-        })}
+        ${
+          embedded
+            ? ''
+            : settingsRowLink({
+                href: '#/settings/model',
+                icon: iconModel(),
+                title: 'AI 模型',
+                desc: 'API Key、提供商与模型名称；左下角可快速切换',
+              })
+        }
         ${settingsRowLink({
           href: '#/settings/profile',
           icon: iconSparkles(),
           title: '学习画像',
           desc: '查看与编辑学生画像，影响课程规划与讲解风格',
         })}
-        ${imRow}
+        ${embedded ? '' : imRow}
       </nav>
-      ${adminSection}
+      ${embedded ? '' : adminSection}
     </section>
   `
 }
