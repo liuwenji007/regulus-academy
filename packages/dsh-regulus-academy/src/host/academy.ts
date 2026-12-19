@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { parse } from 'yaml'
 import { type Course, loadCourses } from './course.ts'
 import { type AcademyDb, nowIso } from './db.ts'
+import { findRelatedDomain } from './relation.ts'
 
 export interface UserRow {
   id: string
@@ -163,7 +164,15 @@ export class Academy {
         'SELECT id FROM domains WHERE user_id = ? AND slug = ?',
         [userId, course.slug],
       )
-      if (exists) continue
+      if (exists) {
+        if (course.parentSlug) {
+          this.db.run(`UPDATE domains SET parent_slug = ? WHERE id = ? AND parent_slug = ''`, [
+            course.parentSlug,
+            exists.id,
+          ])
+        }
+        continue
+      }
       this.insertCourse(userId, course, 'skill_pack')
     }
   }
@@ -174,8 +183,8 @@ export class Academy {
     const nodes = Object.fromEntries(course.nodes.map((node) => [node.key, node.spec]))
     const created = nowIso()
     this.db.run(
-      `INSERT INTO domains (id, user_id, name, slug, description, tree_json, nodes_json, source, field, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO domains (id, user_id, name, slug, description, tree_json, nodes_json, source, field, parent_slug, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         userId,
@@ -186,6 +195,7 @@ export class Academy {
         JSON.stringify(nodes),
         source,
         field,
+        course.parentSlug ?? '',
         created,
       ],
     )
@@ -241,13 +251,7 @@ export class Academy {
   }
 
   findRelated(userId: string, topic: string): DomainRow | undefined {
-    const needle = topic.trim().toLowerCase()
-    if (!needle) return undefined
-    return this.listDomains(userId).find((domain) => {
-      const name = domain.name.toLowerCase()
-      const slug = domain.slug.toLowerCase()
-      return name === needle || slug === needle || name.includes(needle) || needle.includes(name)
-    })
+    return findRelatedDomain(this.listDomains(userId), topic, this.assetsDir)
   }
 
   setField(userId: string, id: string, field: string): void {
@@ -295,11 +299,98 @@ export class Academy {
   addMistake(userId: string, domainId: string, nodeKey: string, concept: string): void {
     const text = concept.trim()
     if (!text) return
+    const existing = this.db.get<{ id: number }>(
+      'SELECT id FROM mistakes WHERE user_id = ? AND domain_id = ? AND node_key = ? AND concept = ?',
+      [userId, domainId, nodeKey, text],
+    )
+    if (existing) {
+      this.db.run(
+        'UPDATE mistakes SET wrong_count = wrong_count + 1, last_wrong = ? WHERE id = ?',
+        [nowIso(), existing.id],
+      )
+      return
+    }
     this.db.run(
       `INSERT INTO mistakes (user_id, domain_id, node_key, concept, wrong_count, last_wrong)
        VALUES (?, ?, ?, ?, 1, ?)`,
       [userId, domainId, nodeKey, text, nowIso()],
     )
+  }
+
+  upsertGap(input: {
+    userId: string
+    domainId: string
+    nodeKey: string
+    concept: string
+    source: string
+    reason: string
+    matchedDomainId?: string
+    matchedNodeKey?: string
+  }): void {
+    const concept = input.concept.trim()
+    if (!concept) return
+    const stamp = nowIso()
+    this.db.run(
+      `INSERT INTO knowledge_gaps (user_id, domain_id, node_key, concept, source, reason, matched_domain_id, matched_node_key, last_hit_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, domain_id, concept, source) DO UPDATE SET
+         hit_count = hit_count + 1,
+         last_hit_at = excluded.last_hit_at,
+         resolved_at = NULL,
+         reason = excluded.reason,
+         node_key = excluded.node_key,
+         matched_domain_id = excluded.matched_domain_id,
+         matched_node_key = excluded.matched_node_key`,
+      [
+        input.userId,
+        input.domainId,
+        input.nodeKey,
+        concept,
+        input.source,
+        input.reason,
+        input.matchedDomainId ?? '',
+        input.matchedNodeKey ?? '',
+        stamp,
+        stamp,
+      ],
+    )
+  }
+
+  resolveGapsByNode(userId: string, domainId: string, nodeKey: string): void {
+    this.db.run(
+      `UPDATE knowledge_gaps SET resolved_at = ?
+       WHERE user_id = ? AND resolved_at IS NULL AND matched_domain_id = ? AND matched_node_key = ?`,
+      [nowIso(), userId, domainId, nodeKey],
+    )
+  }
+
+  matchConceptToNode(userId: string, domainId: string, concept: string): string {
+    const domain = this.getDomain(userId, domainId)
+    if (!domain || !concept.trim()) return ''
+    const needle = concept.trim().toLowerCase()
+    let best = ''
+    let score = 0
+    for (const layer of domain.tree.layers) {
+      for (const node of layer.nodes) {
+        const spec = domain.nodes[node.key]
+        let current = 0
+        for (const item of spec?.coreConcepts ?? []) {
+          if (item.toLowerCase().includes(needle) || needle.includes(item.toLowerCase()))
+            current += 3
+        }
+        if (
+          node.title.toLowerCase().includes(needle) ||
+          needle.includes(node.title.toLowerCase())
+        ) {
+          current += 2
+        }
+        if (current > score) {
+          score = current
+          best = node.key
+        }
+      }
+    }
+    return best
   }
 
   mistakes(userId: string, domainId: string, nodeKey?: string) {
@@ -411,6 +502,22 @@ export class Academy {
       }))
   }
 
+  lastStudiedSession(userId: string): SessionRow | undefined {
+    const row = this.db.get<Record<string, unknown>>(
+      'SELECT * FROM sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
+      [userId],
+    )
+    return row ? sessionFrom(row) : undefined
+  }
+
+  latestSessionInDomain(userId: string, domainId: string): SessionRow | undefined {
+    const row = this.db.get<Record<string, unknown>>(
+      'SELECT * FROM sessions WHERE user_id = ? AND domain_id = ? ORDER BY updated_at DESC LIMIT 1',
+      [userId, domainId],
+    )
+    return row ? sessionFrom(row) : undefined
+  }
+
   latestSession(userId: string, domainId: string, nodeKey: string): SessionRow | undefined {
     const row = this.db.get<Record<string, unknown>>(
       `SELECT * FROM sessions WHERE user_id = ? AND domain_id = ? AND node_key = ?
@@ -438,11 +545,86 @@ export class Academy {
     )
   }
 
-  finishJob(id: string, result: unknown, message: string): void {
+  finishJob(id: string, result: unknown, message: string, domainId = ''): void {
     this.db.run(
-      `UPDATE domain_build_jobs SET status = 'done', phase = 'done', message = ?, result_json = ?, updated_at = ? WHERE id = ?`,
-      [message, JSON.stringify(result), nowIso(), id],
+      `UPDATE domain_build_jobs SET status = 'done', phase = 'done', message = ?, result_json = ?, domain_id = CASE WHEN ? != '' THEN ? ELSE domain_id END, updated_at = ? WHERE id = ?`,
+      [message, JSON.stringify(result), domainId, domainId, nowIso(), id],
     )
+  }
+
+  migrateProgress(
+    userId: string,
+    fromId: string,
+    toId: string,
+    validKeys: ReadonlySet<string>,
+  ): { kept: number; skipped: number } {
+    let kept = 0
+    let skipped = 0
+    for (const row of this.progress(userId, fromId)) {
+      if (row.status === 'completed') {
+        if (validKeys.has(row.nodeKey)) {
+          this.upsertProgress(userId, toId, row.nodeKey, row.layer, row.status, row.mastery)
+          kept += 1
+        } else skipped += 1
+      } else if (validKeys.has(row.nodeKey)) {
+        this.upsertProgress(userId, toId, row.nodeKey, row.layer, row.status, row.mastery)
+      }
+    }
+    return { kept, skipped }
+  }
+
+  migrateSessions(
+    userId: string,
+    fromId: string,
+    toId: string,
+    slug: string,
+    validKeys: ReadonlySet<string>,
+  ): void {
+    const rows = this.db.all<{ id: string; node_key: string }>(
+      'SELECT id, node_key FROM sessions WHERE user_id = ? AND domain_id = ?',
+      [userId, fromId],
+    )
+    for (const row of rows) {
+      if (!validKeys.has(row.node_key)) continue
+      this.db.run('UPDATE sessions SET domain_id = ?, domain_slug = ? WHERE id = ?', [
+        toId,
+        slug,
+        row.id,
+      ])
+    }
+  }
+
+  dropMissingProgress(
+    userId: string,
+    domainId: string,
+    validKeys: ReadonlySet<string>,
+  ): {
+    kept: number
+    skipped: number
+  } {
+    let kept = 0
+    let skipped = 0
+    for (const row of this.progress(userId, domainId)) {
+      if (validKeys.has(row.nodeKey)) {
+        if (row.status === 'completed') kept += 1
+        continue
+      }
+      if (row.status === 'completed') skipped += 1
+      this.db.run(
+        'DELETE FROM user_progress WHERE user_id = ? AND domain_id = ? AND node_key = ?',
+        [userId, domainId, row.nodeKey],
+      )
+    }
+    const sessions = this.db.all<{ id: string; node_key: string }>(
+      'SELECT id, node_key FROM sessions WHERE user_id = ? AND domain_id = ?',
+      [userId, domainId],
+    )
+    for (const session of sessions) {
+      if (validKeys.has(session.node_key)) continue
+      this.db.run('DELETE FROM session_messages WHERE session_id = ?', [session.id])
+      this.db.run('DELETE FROM sessions WHERE id = ?', [session.id])
+    }
+    return { kept, skipped }
   }
 
   failJob(id: string, error: string): void {

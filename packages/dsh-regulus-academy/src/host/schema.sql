@@ -150,6 +150,8 @@ CREATE TABLE IF NOT EXISTS knowledge_gaps (
   hit_count INTEGER NOT NULL DEFAULT 1,
   severity REAL NOT NULL DEFAULT 1,
   reason TEXT NOT NULL DEFAULT '',
+  matched_domain_id TEXT NOT NULL DEFAULT '',
+  matched_node_key TEXT NOT NULL DEFAULT '',
   resolved_at TEXT,
   last_hit_at TEXT NOT NULL,
   created_at TEXT NOT NULL,

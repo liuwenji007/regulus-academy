@@ -55,9 +55,9 @@ describe('foundation api', () => {
     expect(academy.listDomains(user.id)).toHaveLength(4)
   })
 
-  it('extracts text from a simple PDF and scopes product CSS', () => {
+  it('extracts text from a simple PDF and scopes product CSS', async () => {
     const pdf = Buffer.from('%PDF-1.1\nBT (Hello PDF) Tj ET\n%%EOF')
-    expect(extractPdfText(pdf)).toContain('Hello PDF')
+    expect(await extractPdfText(pdf)).toContain('Hello PDF')
     const scoped = scopeProductCss(':root{--brand:red} body{margin:0} .card{padding:8px}')
     expect(scoped).toContain('.ra-product')
     expect(scoped).toContain('.ra-product .card')

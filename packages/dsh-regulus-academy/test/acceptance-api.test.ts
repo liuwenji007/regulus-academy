@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -132,7 +132,7 @@ describe('acceptance api', () => {
     form.set('name', 'PDF课')
     form.set(
       'file',
-      new File(['%PDF-1.1\nBT (Hello PDF Course) Tj ET\n%%EOF'], 'note.pdf', {
+      new File([readFileSync(join(import.meta.dirname, 'fixtures/course.pdf'))], 'note.pdf', {
         type: 'application/pdf',
       }),
     )

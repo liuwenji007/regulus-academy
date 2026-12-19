@@ -17,6 +17,8 @@ export class AcademyDb {
     this.ensureColumn('domain_build_jobs', 'job_kind', "TEXT NOT NULL DEFAULT 'build'")
     this.ensureColumn('domain_build_jobs', 'domain_id', "TEXT NOT NULL DEFAULT ''")
     this.ensureColumn('domains', 'tree_version', 'INTEGER NOT NULL DEFAULT 1')
+    this.ensureColumn('knowledge_gaps', 'matched_domain_id', "TEXT NOT NULL DEFAULT ''")
+    this.ensureColumn('knowledge_gaps', 'matched_node_key', "TEXT NOT NULL DEFAULT ''")
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {

@@ -4,9 +4,12 @@ import type { Academy, DomainRow } from './academy.ts'
 import { publicUser } from './academy.ts'
 import { Coach, type CoachResult } from './coach.ts'
 import { loadCourses } from './course.ts'
+import { resolveCourseLinks } from './course-links.ts'
+import { domainPackFiles, vaultFiles } from './export-pack.ts'
 import type { Complete } from './llm.ts'
 import { extractJson } from './llm.ts'
 import { extractPdfText } from './pdf.ts'
+import { slugifyTopic } from './relation.ts'
 import { zipResponse } from './zip.ts'
 
 export interface ApiDeps {
@@ -53,6 +56,50 @@ function nodeTitle(domain: DomainRow, nodeKey: string): string {
     if (node) return node.title
   }
   return nodeKey
+}
+
+async function startOrResumeSession(
+  deps: ApiDeps,
+  uid: string,
+  domain: DomainRow,
+  nodeKey: string,
+) {
+  const academy = deps.academy
+  const existing = academy.latestSession(uid, domain.id, nodeKey)
+  if (existing) {
+    academy.touchAccess(uid, domain.id, nodeKey)
+    return {
+      sessionId: existing.id,
+      nodeKey,
+      domainId: domain.id,
+      phase: existing.phase,
+      resumed: true,
+    }
+  }
+  const progress = academy.progress(uid, domain.id).find((item) => item.nodeKey === nodeKey)
+  const session = academy.createSession(uid, domain, nodeKey)
+  academy.touchAccess(uid, domain.id, nodeKey)
+  if (progress?.status === 'completed') {
+    session.phase = 'completed'
+    session.status = 'completed'
+    academy.saveSession(session)
+    return {
+      sessionId: session.id,
+      nodeKey,
+      domainId: domain.id,
+      phase: 'completed',
+      content: '',
+    }
+  }
+  const coach = new Coach(academy, deps.assetsDir, deps.complete())
+  const content = await coach.begin(session)
+  return {
+    sessionId: session.id,
+    nodeKey,
+    domainId: domain.id,
+    phase: 'explain',
+    content,
+  }
 }
 
 export async function handleApi(
@@ -156,7 +203,7 @@ export async function handleApi(
       return json(publicUser(academy.getUser(uid)!))
     }
     if (route === '/api/users/profile/migrate' && method === 'POST') {
-      return json(publicUser(academy.getUser(uid)!))
+      return json(publicUser(migrateProfile(academy, uid)))
     }
     if (route === '/api/domains' && method === 'GET') {
       if (uid) academy.seedBuiltins(uid)
@@ -219,9 +266,11 @@ export async function handleApi(
       })
     }
     const links = route.match(/^\/api\/domain\/([^/]+)\/course-links$/)
-    if (links && method === 'GET') return json({})
-    const sources = route.match(/^\/api\/domain\/([^/]+)\/sources$/)
-    if (sources && method === 'GET') return json({ sources: [] })
+    if (links && method === 'GET') {
+      const domain = academy.getDomain(uid, decodeURIComponent(links[1]))
+      if (!domain) return error('课程不存在', 404)
+      return json(resolveCourseLinks(academy.listDomains(uid), domain, deps.assetsDir))
+    }
     const field = route.match(/^\/api\/domain\/([^/]+)\/field$/)
     if (field && (method === 'PATCH' || method === 'POST')) {
       const body = (await request.json()) as { field?: string }
@@ -248,39 +297,7 @@ export async function handleApi(
       const domain = academy.getDomain(uid, String(body.domainId ?? ''))
       if (!domain) return error('课程不存在', 404)
       const nodeKey = String(body.nodeKey ?? '')
-      const existing = academy.activeSession(uid, domain.id, nodeKey)
-      if (existing) {
-        return json({
-          sessionId: existing.id,
-          nodeKey,
-          domainId: domain.id,
-          phase: existing.phase,
-          resumed: true,
-        })
-      }
-      const progress = academy.progress(uid, domain.id).find((item) => item.nodeKey === nodeKey)
-      const session = academy.createSession(uid, domain, nodeKey)
-      if (progress?.status === 'completed') {
-        session.phase = 'completed'
-        academy.saveSession(session)
-        return json({
-          sessionId: session.id,
-          nodeKey,
-          domainId: domain.id,
-          phase: 'completed',
-          content: '',
-        })
-      }
-      const coach = new Coach(academy, deps.assetsDir, deps.complete())
-      const content = await coach.begin(session)
-      academy.touchAccess(uid, domain.id, nodeKey)
-      return json({
-        sessionId: session.id,
-        nodeKey,
-        domainId: domain.id,
-        phase: 'explain',
-        content,
-      })
+      return json(await startOrResumeSession(deps, uid, domain, nodeKey))
     }
     if (route === '/api/session/message' && method === 'POST') {
       const body = (await request.json()) as { sessionId?: string; content?: string }
@@ -293,7 +310,15 @@ export async function handleApi(
       const body = (await request.json()) as { sessionId?: string }
       const session = academy.getSession(String(body.sessionId ?? ''))
       if (!session || session.userId !== uid) return error('会话不存在', 404)
-      if (session.phase !== 'completed') return error('这一节还没点亮')
+      if (session.phase !== 'completed') {
+        const lit = academy
+          .progress(uid, session.domainId)
+          .some((item) => item.nodeKey === session.nodeKey && item.status === 'completed')
+        if (!lit) return error('这一节还没点亮')
+        session.phase = 'completed'
+        session.status = 'completed'
+        academy.saveSession(session)
+      }
       const domain = academy.getDomain(uid, session.domainId)
       if (!domain) return error('课程不存在', 404)
       const done = new Set(
@@ -306,21 +331,13 @@ export async function handleApi(
       const index = nodes.findIndex((item) => item.key === session.nodeKey)
       const next = nodes.slice(index + 1).find((item) => !done.has(item.key))
       if (!next) return error('没有下一节')
-      const created = academy.createSession(uid, domain, next.key)
-      const coach = new Coach(academy, deps.assetsDir, deps.complete())
-      const content = await coach.begin(created)
-      return json({
-        sessionId: created.id,
-        nodeKey: next.key,
-        domainId: domain.id,
-        phase: 'explain',
-        content,
-      })
+      return json(await startOrResumeSession(deps, uid, domain, next.key))
     }
     const sessionGet = route.match(/^\/api\/session\/([^/]+)$/)
     if (sessionGet && method === 'GET') {
       const session = academy.getSession(decodeURIComponent(sessionGet[1]))
       if (!session || session.userId !== uid) return error('会话不存在', 404)
+      academy.touchAccess(uid, session.domainId, session.nodeKey)
       const domain = academy.getDomain(uid, session.domainId)
       const ctx = JSON.parse(session.contextJson || '{}') as {
         exercise?: {
@@ -330,7 +347,7 @@ export async function handleApi(
           choiceMode?: string
         }
       }
-      return json({
+      const payload: Record<string, unknown> = {
         sessionId: session.id,
         domainId: session.domainId,
         nodeKey: session.nodeKey,
@@ -345,7 +362,23 @@ export async function handleApi(
               choiceMode: ctx.exercise.choiceMode || undefined,
             }
           : null,
-      })
+      }
+      if (session.phase === 'completed' && domain) {
+        const done = new Set(
+          academy
+            .progress(uid, domain.id)
+            .filter((item) => item.status === 'completed')
+            .map((item) => item.nodeKey),
+        )
+        const nodes = domain.tree.layers.flatMap((layer) => layer.nodes)
+        const index = nodes.findIndex((item) => item.key === session.nodeKey)
+        const next = nodes.slice(index + 1).find((item) => !done.has(item.key))
+        if (next) {
+          payload.nextNodeKey = next.key
+          payload.nextNodeTitle = next.title
+        }
+      }
+      return json(payload)
     }
     if (route === '/api/sessions/active') {
       const domainId = url.searchParams.get('domainId') ?? ''
@@ -361,51 +394,7 @@ export async function handleApi(
       })
     }
     if (route === '/api/learning/shortcuts') {
-      const domains = academy.listDomains(uid)
-      const access = academy.db.get<{ domain_id: string; node_key: string; accessed_at: string }>(
-        'SELECT domain_id, node_key, accessed_at FROM user_domain_access WHERE user_id = ? ORDER BY accessed_at DESC LIMIT 1',
-        [uid],
-      )
-      const domain = access ? academy.getDomain(uid, access.domain_id) : undefined
-      const session =
-        domain && access?.node_key
-          ? academy.activeSession(uid, domain.id, access.node_key)
-          : undefined
-      return json({
-        hasCourses: domains.length > 0,
-        lastLesson:
-          domain && access?.node_key
-            ? {
-                domainId: domain.id,
-                domainName: domain.name,
-                nodeKey: access.node_key,
-                nodeTitle: nodeTitle(domain, access.node_key),
-                sessionId: session?.id ?? '',
-                phase: session?.phase ?? '',
-                status: session?.phase === 'completed' ? 'completed' : 'in_progress',
-                lastActiveAt: access.accessed_at,
-                canResume: Boolean(session),
-              }
-            : null,
-        recommendations: domains.slice(0, 2).map((item) => {
-          const progress = academy.progress(uid, item.id)
-          const next = item.tree.layers
-            .flatMap((layer) => layer.nodes)
-            .find(
-              (node) =>
-                !progress.some((row) => row.nodeKey === node.key && row.status === 'completed'),
-            )
-          return {
-            source: 'progress',
-            domainId: item.id,
-            domainName: item.name,
-            nodeKey: next?.key,
-            nodeTitle: next?.title,
-            completed: progress.filter((row) => row.status === 'completed').length,
-            nodeTotal: item.tree.layers.reduce((sum, layer) => sum + layer.nodes.length, 0),
-          }
-        }),
-      })
+      return json(learningShortcuts(academy, uid))
     }
     if (route === '/api/domain/build' && method === 'POST') {
       const body = (await request.json()) as {
@@ -416,7 +405,8 @@ export async function handleApi(
       }
       const name = String(body.name ?? '').trim()
       if (!name) return error('领域名称不能为空')
-      if (body.action !== 'merge' && body.action !== 'separate') {
+      const action = body.force ? 'separate' : body.action
+      if (action !== 'merge' && action !== 'separate') {
         const related = academy.findRelated(uid, name)
         if (related) {
           const jobId = academy.createJob(uid, name, String(body.goal ?? ''), 'build')
@@ -435,7 +425,7 @@ export async function handleApi(
         }
       }
       const jobId = academy.createJob(uid, name, String(body.goal ?? ''), 'build')
-      void runBuild(deps, jobId, uid, name, String(body.goal ?? ''), body.action === 'merge')
+      void runBuild(deps, jobId, uid, name, String(body.goal ?? ''), action === 'merge')
       return json({ status: 'accepted', jobId })
     }
     const job = route.match(/^\/api\/domain\/build\/jobs\/([^/]+)$/)
@@ -479,7 +469,24 @@ export async function handleApi(
       const sources = academy.sourceTexts(uid, domain.id).join('\n').slice(0, 12000)
       await rebuildDomain(deps, uid, domain, sources)
       const next = academy.getDomain(uid, domain.id)!
-      return json({ status: 'ready', tree: next.tree, generated: true, message: '课程已重新生成' })
+      const valid = new Set(
+        next.tree.layers.flatMap((layer) => layer.nodes.map((node) => node.key)),
+      )
+      const migrated = academy.dropMissingProgress(uid, domain.id, valid)
+      const message =
+        migrated.kept || migrated.skipped
+          ? `课程已重新生成，已保留 ${migrated.kept} 个已掌握节点${
+              migrated.skipped ? `（${migrated.skipped} 个因新路径未包含而未迁移）` : ''
+            }`
+          : '课程已重新生成'
+      return json({
+        status: 'ready',
+        tree: next.tree,
+        generated: true,
+        progressKept: migrated.kept,
+        progressSkipped: migrated.skipped,
+        message,
+      })
     }
     const eligibility = route.match(/^\/api\/domain\/([^/]+)\/extend\/eligibility$/)
     if (eligibility && method === 'GET') {
@@ -849,26 +856,42 @@ async function runBuild(
     const built = await generateCourse(deps, topic, goal)
     const nodes = nodesFromBuilt(built)
     if (!nodes.length) throw new Error('没有生成节点')
-    const related = merge ? academy.findRelated(userId, built.domain ?? topic) : undefined
-    const domain = related
-      ? academy.updateDomain(userId, related.id, {
-          description: built.description ?? related.description,
-          nodes: Object.fromEntries(nodes.map((node) => [node.key, node.spec])),
-        })
-      : academy.insertCourse(
-          userId,
-          {
-            slug:
-              (built.slug ?? topic)
-                .trim()
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, '-') || `course-${Date.now()}`,
-            title: built.domain ?? topic,
-            description: built.description ?? '',
-            nodes,
-          },
-          source ? 'imported' : 'generated',
-        )
+    const related = merge ? academy.findRelated(userId, topic) : undefined
+    const slug = slugifyTopic(built.slug ?? topic) || slugifyTopic(topic) || `course-${Date.now()}`
+    let domain = academy.insertCourse(
+      userId,
+      {
+        slug: related ? slugifyTopic(related.parentSlug) || slug : slug,
+        title: built.domain ?? topic,
+        description: built.description ?? '',
+        nodes,
+      },
+      source ? 'imported' : 'generated',
+    )
+    if (related) {
+      const mergedNodes = { ...domain.nodes, ...related.nodes }
+      const layers = domain.tree.layers.map((layer) => ({ ...layer, nodes: [...layer.nodes] }))
+      for (const layer of related.tree.layers) {
+        const target = layers.find((item) => item.key === layer.key)
+        if (!target) {
+          layers.push({ ...layer, nodes: [...layer.nodes] })
+          continue
+        }
+        for (const node of layer.nodes) {
+          if (!target.nodes.some((item) => item.key === node.key)) target.nodes.push(node)
+        }
+      }
+      domain = academy.updateDomain(userId, domain.id, {
+        tree: { ...domain.tree, layers },
+        nodes: mergedNodes,
+      })
+      const valid = new Set(
+        domain.tree.layers.flatMap((layer) => layer.nodes.map((node) => node.key)),
+      )
+      academy.migrateProgress(userId, related.id, domain.id, valid)
+      academy.migrateSessions(userId, related.id, domain.id, domain.slug, valid)
+      academy.deleteDomain(userId, related.id)
+    }
     if (source?.text) {
       academy.addSource(userId, domain.id, source.kind, source.filename, source.url, source.text)
     }
@@ -876,6 +899,7 @@ async function runBuild(
       jobId,
       { status: 'ready', tree: domain.tree, generated: true, message: '课程已生成' },
       '课程已生成',
+      domain.id,
     )
   } catch (cause) {
     academy.failJob(jobId, cause instanceof Error ? cause.message : '建课失败')
@@ -1193,7 +1217,7 @@ async function readSource(request: Request): Promise<{
       const pdf =
         file.name.toLowerCase().endsWith('.pdf') ||
         Buffer.from(bytes).subarray(0, 4).toString() === '%PDF'
-      const text = pdf ? extractPdfText(bytes) : Buffer.from(bytes).toString('utf8')
+      const text = pdf ? await extractPdfText(bytes) : Buffer.from(bytes).toString('utf8')
       return {
         topic: topic || file.name.replace(/\.pdf$/i, ''),
         goal,
@@ -1212,8 +1236,14 @@ async function readSource(request: Request): Promise<{
     text?: string
   }
   if (body.url) {
-    const page = await fetch(body.url)
-    const html = await page.text()
+    const parsed = new URL(body.url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('只支持 http 或 https 网页')
+    }
+    const page = await fetch(parsed, { signal: AbortSignal.timeout(15000), redirect: 'follow' })
+    const bytes = new Uint8Array(await page.arrayBuffer())
+    if (bytes.byteLength > 2_000_000) throw new Error('网页内容过大')
+    const html = new TextDecoder().decode(bytes)
     const text = html
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
@@ -1236,27 +1266,6 @@ async function readSource(request: Request): Promise<{
     filename: body.name ?? '',
     url: '',
   }
-}
-
-function domainPackFiles(domain: DomainRow) {
-  const files = [
-    {
-      name: 'tree.yaml',
-      data: JSON.stringify(domain.tree, null, 2),
-    },
-  ]
-  for (const [key, spec] of Object.entries(domain.nodes)) {
-    files.push({ name: `nodes/${key}.yaml`, data: JSON.stringify(spec, null, 2) })
-  }
-  return files
-}
-
-function vaultFiles(academy: Academy, userId: string, domain: DomainRow) {
-  const files = [{ name: 'README.md', data: `# ${domain.name}\n` }]
-  for (const note of academy.notes(userId, domain.id)) {
-    files.push({ name: `${note.nodeKey}.md`, data: note.contentMd })
-  }
-  return files
 }
 
 function skillPackFiles(assetsDir: string) {
@@ -1485,18 +1494,57 @@ async function asideExplain(
       stamp,
     ],
   )
-  if (body.intent === 'expand' || body.intent === 'what') {
-    deps.academy.db.run(
-      `INSERT INTO knowledge_gaps (user_id, domain_id, node_key, concept, source, reason, last_hit_at, created_at)
-       VALUES (?, ?, ?, ?, 'aside', '划词追问', ?, ?)
-       ON CONFLICT(user_id, domain_id, concept, source) DO UPDATE SET hit_count = hit_count + 1, last_hit_at = excluded.last_hit_at`,
-      [userId, body.domainId ?? '', body.nodeKey ?? '', anchor, stamp, stamp],
-    )
+  const markdown = String(card.explanation ?? card.oneLiner ?? '')
+  const intent = String(body.intent ?? 'what')
+  const label = intent === 'expand' ? '展开讲' : intent === 'reading' ? '怎么读' : '这是什么'
+  deps.academy.db.run(
+    `INSERT INTO aside_messages (user_id, domain_id, node_key, coach_session_id, role, content, anchor_text, intent, created_at)
+     VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?)`,
+    [
+      userId,
+      body.domainId ?? '',
+      body.nodeKey ?? '',
+      body.coachSessionId ?? '',
+      `[${label}] ${anchor}`,
+      anchor,
+      intent,
+      stamp,
+    ],
+  )
+  deps.academy.db.run(
+    `INSERT INTO aside_messages (user_id, domain_id, node_key, coach_session_id, role, content, anchor_text, intent, created_at)
+     VALUES (?, ?, ?, ?, 'assistant', ?, ?, ?, ?)`,
+    [
+      userId,
+      body.domainId ?? '',
+      body.nodeKey ?? '',
+      body.coachSessionId ?? '',
+      markdown,
+      anchor,
+      intent,
+      stamp,
+    ],
+  )
+  const prerequisites = Array.isArray(card.prerequisites)
+    ? card.prerequisites.map((item) => String(item).trim()).filter(Boolean)
+    : []
+  for (const concept of prerequisites) {
+    const matched = deps.academy.matchConceptToNode(userId, body.domainId ?? '', concept)
+    deps.academy.upsertGap({
+      userId,
+      domainId: body.domainId ?? '',
+      nodeKey: body.nodeKey ?? '',
+      concept,
+      source: 'aside_lookup',
+      reason: `查询「${String(card.term ?? anchor)}」时推断缺少前置`,
+      matchedDomainId: matched ? (body.domainId ?? '') : '',
+      matchedNodeKey: matched,
+    })
   }
   return {
     cached: false,
     card,
-    markdown: String(card.explanation ?? card.oneLiner ?? ''),
+    markdown,
     hitCount: 1,
   }
 }
@@ -1570,7 +1618,234 @@ function listAsideGaps(academy: Academy, userId: string, domainId: string) {
     source: String(row.source),
     hitCount: Number(row.hit_count),
     severity: Number(row.severity),
+    matchedDomainId: String(row.matched_domain_id || '') || undefined,
+    matchedNodeKey: String(row.matched_node_key || '') || undefined,
     reason: String(row.reason || '') || undefined,
     lastHitAt: String(row.last_hit_at),
   }))
+}
+
+function lastLessonFromSession(
+  academy: Academy,
+  session: NonNullable<ReturnType<Academy['getSession']>>,
+) {
+  const domain = academy.getDomain(session.userId, session.domainId)
+  const lit = session.phase === 'completed' || session.status === 'completed'
+  return {
+    domainId: session.domainId,
+    domainName: domain?.name ?? '',
+    nodeKey: session.nodeKey,
+    nodeTitle: domain ? nodeTitle(domain, session.nodeKey) : session.nodeKey,
+    sessionId: session.id,
+    phase: session.phase,
+    status: lit ? 'completed' : session.status,
+    lastActiveAt: session.updatedAt,
+    canResume: session.status === 'active' && !lit,
+  }
+}
+
+function learningShortcuts(academy: Academy, uid: string) {
+  const domains = academy.listDomains(uid)
+  const access = academy.db.get<{ domain_id: string; node_key: string; accessed_at: string }>(
+    'SELECT domain_id, node_key, accessed_at FROM user_domain_access WHERE user_id = ? ORDER BY accessed_at DESC LIMIT 1',
+    [uid],
+  )
+  const studied = academy.lastStudiedSession(uid)
+  const useAccess =
+    Boolean(access?.accessed_at) && (!studied || access!.accessed_at >= studied.updatedAt)
+  let lastLesson:
+    | ReturnType<typeof lastLessonFromSession>
+    | {
+        domainId: string
+        domainName: string
+        nodeKey: string
+        nodeTitle: string
+        sessionId: string
+        phase: string
+        status: string
+        lastActiveAt: string
+        canResume: boolean
+      }
+    | null = null
+  if (useAccess && access) {
+    const domain = academy.getDomain(uid, access.domain_id)
+    const session = access.node_key
+      ? academy.latestSession(uid, access.domain_id, access.node_key)
+      : academy.latestSessionInDomain(uid, access.domain_id)
+    if (session) {
+      lastLesson = lastLessonFromSession(academy, session)
+      lastLesson.domainName = domain?.name ?? lastLesson.domainName
+      if (access.accessed_at > lastLesson.lastActiveAt) lastLesson.lastActiveAt = access.accessed_at
+    } else if (domain) {
+      lastLesson = {
+        domainId: domain.id,
+        domainName: domain.name,
+        nodeKey: access.node_key,
+        nodeTitle: access.node_key ? nodeTitle(domain, access.node_key) : '',
+        sessionId: '',
+        phase: '',
+        status: '',
+        lastActiveAt: access.accessed_at,
+        canResume: false,
+      }
+    }
+  } else if (studied) {
+    lastLesson = lastLessonFromSession(academy, studied)
+  }
+  const used = new Set<string>()
+  if (lastLesson?.domainId) used.add(lastLesson.domainId)
+  const recommendations: Record<string, unknown>[] = []
+  const planning = academy.db.get<{ plan_json: string }>(
+    `SELECT plan_json FROM planning_sessions WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1`,
+    [uid],
+  )
+  if (planning) {
+    try {
+      const plan = JSON.parse(planning.plan_json) as {
+        focus?: {
+          today_learning?: {
+            matched_domain_id?: string
+            matchedDomainId?: string
+            matched_node_key?: string
+            matchedNodeKey?: string
+            matched_node_title?: string
+            title?: string
+            minutes?: number
+          }
+          todayLearning?: {
+            matchedDomainId?: string
+            matchedNodeKey?: string
+            matchedNodeTitle?: string
+            title?: string
+            minutes?: number
+          }
+        }
+      }
+      const today = plan.focus?.todayLearning ?? plan.focus?.today_learning
+      const domainId = String(
+        today && 'matchedDomainId' in today
+          ? (today.matchedDomainId ?? '')
+          : ((today as { matched_domain_id?: string } | undefined)?.matched_domain_id ?? ''),
+      )
+      const domain = domains.find((item) => item.id === domainId)
+      if (domain && today) {
+        const progress = academy.progress(uid, domain.id)
+        const nodeKey = String(
+          ('matchedNodeKey' in today ? today.matchedNodeKey : undefined) ??
+            ('matched_node_key' in today ? today.matched_node_key : '') ??
+            '',
+        )
+        recommendations.push({
+          source: 'planning',
+          domainId: domain.id,
+          domainName: domain.name,
+          title: today.title,
+          nodeKey: nodeKey || undefined,
+          nodeTitle:
+            ('matchedNodeTitle' in today ? today.matchedNodeTitle : undefined) ||
+            (nodeKey ? nodeTitle(domain, nodeKey) : undefined),
+          minutes: today.minutes && today.minutes > 0 ? today.minutes : 15,
+          completed: progress.filter((row) => row.status === 'completed').length,
+          nodeTotal: domain.tree.layers.reduce((sum, layer) => sum + layer.nodes.length, 0),
+        })
+        used.add(domain.id)
+      }
+    } catch {
+      // 规划 JSON 损坏时跳过这条推荐
+    }
+  }
+  if (recommendations.length < 2) {
+    const gaps = academy.db.all<Record<string, unknown>>(
+      `SELECT * FROM knowledge_gaps WHERE user_id = ? AND resolved_at IS NULL ORDER BY last_hit_at DESC LIMIT 15`,
+      [uid],
+    )
+    for (const gap of gaps) {
+      const domainId = String(gap.matched_domain_id || gap.domain_id || '')
+      if (!domainId || used.has(domainId)) continue
+      const domain = domains.find((item) => item.id === domainId)
+      if (!domain) continue
+      const progress = academy.progress(uid, domain.id)
+      const total = domain.tree.layers.reduce((sum, layer) => sum + layer.nodes.length, 0)
+      const completed = progress.filter((row) => row.status === 'completed').length
+      if (total > 0 && completed >= total) continue
+      const nodeKey =
+        String(gap.matched_node_key || '') ||
+        academy.matchConceptToNode(uid, domain.id, String(gap.concept))
+      recommendations.push({
+        source: 'gap',
+        domainId: domain.id,
+        domainName: domain.name,
+        title: '补知识缺口',
+        nodeKey: nodeKey || undefined,
+        nodeTitle: nodeKey ? nodeTitle(domain, nodeKey) : undefined,
+        completed,
+        nodeTotal: total,
+        reason: String(gap.reason || `你查过「${String(gap.concept)}」，建议先补这块`),
+        minutes: 15,
+      })
+      used.add(domain.id)
+      break
+    }
+  }
+  const ranked = domains
+    .filter((domain) => {
+      if (used.has(domain.id)) return false
+      const total = domain.tree.layers.reduce((sum, layer) => sum + layer.nodes.length, 0)
+      const completed = academy
+        .progress(uid, domain.id)
+        .filter((row) => row.status === 'completed').length
+      return total > 0 && completed < total
+    })
+    .sort((left, right) => {
+      const leftStarted = academy.progress(uid, left.id).some((row) => row.status === 'completed')
+      const rightStarted = academy.progress(uid, right.id).some((row) => row.status === 'completed')
+      if (leftStarted !== rightStarted) return leftStarted ? -1 : 1
+      return right.createdAt.localeCompare(left.createdAt)
+    })
+  for (const domain of ranked) {
+    if (recommendations.length >= 2) break
+    const progress = academy.progress(uid, domain.id)
+    recommendations.push({
+      source: 'progress',
+      domainId: domain.id,
+      domainName: domain.name,
+      completed: progress.filter((row) => row.status === 'completed').length,
+      nodeTotal: domain.tree.layers.reduce((sum, layer) => sum + layer.nodes.length, 0),
+    })
+  }
+  return {
+    hasCourses: domains.length > 0,
+    lastLesson,
+    recommendations,
+  }
+}
+
+function migrateProfile(academy: Academy, uid: string) {
+  const user = academy.getUser(uid)
+  if (!user) throw new Error('请先选择学习角色')
+  const legacy = user.profileSummary.trim()
+  if (!legacy && !user.profileBackground) return user
+  let background = user.profileBackground || legacy
+  for (const marker of ['【进展】', '【目标】']) {
+    const index = background.indexOf(marker)
+    if (index >= 0) background = background.slice(0, index).trim()
+  }
+  background = background.replace(/^【背景】/, '').trim()
+  let goal = user.profileGoal
+  if (!goal) {
+    for (const marker of ['【目标】', '【进展】']) {
+      const index = legacy.indexOf(marker)
+      if (index >= 0) {
+        goal = legacy.slice(index + marker.length).trim()
+        break
+      }
+    }
+  }
+  academy.saveProfile(uid, {
+    profileSummary: user.profileSummary,
+    profileBackground: background,
+    profileGoal: goal,
+    profilePreference: user.profilePreference,
+  })
+  return academy.getUser(uid)!
 }

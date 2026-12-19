@@ -119,9 +119,9 @@ function choicePassed(exercise: ExerciseContext, answer: string): boolean | null
   return letters.length === 1 && letters[0] === exercise.correctChoice
 }
 
-export class Coach {
-  private readonly busy = new Set<string>()
+const busySessions = new Set<string>()
 
+export class Coach {
   constructor(
     private readonly academy: Academy,
     private readonly assetsDir: string,
@@ -151,12 +151,12 @@ export class Coach {
   }
 
   async handle(session: SessionRow, userMsg: string, stream?: Stream): Promise<CoachResult> {
-    if (this.busy.has(session.id)) throw new Error('正在回复上一条消息，请稍候…')
-    this.busy.add(session.id)
+    if (busySessions.has(session.id)) throw new Error('正在回复上一条消息，请稍候…')
+    busySessions.add(session.id)
     try {
       return await this.dispatch(session, userMsg.trim(), stream)
     } finally {
-      this.busy.delete(session.id)
+      busySessions.delete(session.id)
     }
   }
 
@@ -303,6 +303,16 @@ export class Coach {
       ctx.recentMistakes = (grade.mistake_concepts ?? []).map((item) => item.trim()).filter(Boolean)
       for (const concept of ctx.recentMistakes) {
         this.academy.addMistake(session.userId, session.domainId, session.nodeKey, concept)
+        this.academy.upsertGap({
+          userId: session.userId,
+          domainId: session.domainId,
+          nodeKey: session.nodeKey,
+          concept,
+          source: 'mistake',
+          reason: '练习答错',
+          matchedDomainId: session.domainId,
+          matchedNodeKey: session.nodeKey,
+        })
       }
       session.contextJson = JSON.stringify(ctx)
       if (exercise.wrongAttempts >= 2) {
@@ -380,6 +390,23 @@ export class Coach {
         return this.completeNode(session, String(grade.feedback ?? priorFeedback))
       }
       const feedback = String(grade.feedback ?? '还需要再练一练。')
+      const domain = this.academy.getDomain(session.userId, session.domainId)
+      const node = domain ? nodeOf(domain, session.nodeKey) : undefined
+      const uncovered = (node?.spec.coreConcepts ?? []).filter(
+        (concept) => !readContext(session).testedConcepts.includes(concept),
+      )
+      for (const concept of uncovered) {
+        this.academy.upsertGap({
+          userId: session.userId,
+          domainId: session.domainId,
+          nodeKey: session.nodeKey,
+          concept,
+          source: 'coach_gap',
+          reason: '掌握度检测识别的缺口',
+          matchedDomainId: session.domainId,
+          matchedNodeKey: session.nodeKey,
+        })
+      }
       if (!chainOnFail) return this.finish(session, feedback, session.phase)
       const next = await this.startExercise(session, false, stream)
       next.content = `${feedback}\n\n${next.content}`
@@ -401,16 +428,18 @@ export class Coach {
       1,
     )
     session.phase = 'completed'
+    session.status = 'completed'
     this.academy.saveSession(session)
+    this.academy.resolveGapsByNode(session.userId, session.domainId, session.nodeKey)
     const done = new Set(
       this.academy
         .progress(session.userId, session.domainId)
         .filter((item) => item.status === 'completed')
         .map((item) => item.nodeKey),
     )
-    const next = domain.tree.layers
-      .flatMap((layer) => layer.nodes)
-      .find((item) => !done.has(item.key))
+    const nodes = domain.tree.layers.flatMap((layer) => layer.nodes)
+    const index = nodes.findIndex((item) => item.key === session.nodeKey)
+    const next = nodes.slice(index + 1).find((item) => !done.has(item.key))
     const text = `${feedback}\n\n这一节已点亮。${next ? `下一节：「${next.title}」。` : '本课程节点已全部完成。'}`
     this.academy.addMessage(session.id, 'assistant', text)
     void this.distillNote(session)

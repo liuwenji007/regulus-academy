@@ -109,5 +109,6 @@ describe('coach loop', () => {
     expect(store.progress(user.id, domain.id).some((item) => item.status === 'completed')).toBe(
       true,
     )
+    expect(store.getSession(session.id)?.status).toBe('completed')
   })
 })
