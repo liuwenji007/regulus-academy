@@ -1,3 +1,4 @@
+import { currentHash } from './app-hash'
 import { getActiveUserId } from './profile'
 import {
   getPlanningSession,
@@ -12,6 +13,7 @@ import {
 } from './api'
 import { showByokModal } from '../components/byok-modal'
 import { tryRecoverFromQuotaError } from './cloud'
+import * as assistantRender from './assistant-render'
 import {
   renderAssistantView,
   getAssistantInput,
@@ -335,7 +337,7 @@ export class AssistantController {
           plan: started.plan ?? null,
         }
         const assistantHash = `#/assistant/${sid}`
-        if (sid && location.hash.startsWith('#/assistant') && location.hash !== assistantHash) {
+        if (sid && currentHash().startsWith('#/assistant') && currentHash() !== assistantHash) {
           history.replaceState(null, '', `${location.pathname}${location.search}${assistantHash}`)
         }
       }
@@ -352,7 +354,7 @@ export class AssistantController {
     } catch (e) {
       if (!isAlive()) return null
       container.innerHTML = ''
-      const { assistantErrorHtml } = await import('./assistant-render')
+      const { assistantErrorHtml } = assistantRender
       container.innerHTML = assistantErrorHtml(e instanceof ApiError ? e.message : '加载失败')
       container.querySelector('#assistant-retry-btn')?.addEventListener('click', () => {
         navigateHash('/assistant')

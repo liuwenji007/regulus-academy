@@ -1,11 +1,19 @@
-import './style.css'
 import {
+
   mountAppShell,
   setBreadcrumb,
+  unmountAppShell,
   updateSidebar,
   navFromHash,
   resetSidebarAfterProfileChange,
 } from './components/layout'
+import {
+  currentHash,
+  enableEmbeddedApp,
+  isEmbeddedApp,
+  onEmbeddedHash,
+  resetEmbeddedApp,
+} from './lib/app-hash'
 import { navigateHash } from './lib/navigate'
 import { ensureProfile, showProfilePicker } from './components/profile-picker'
 import { needsOnboarding, showOnboardingCard } from './components/onboarding-card'
@@ -38,7 +46,7 @@ let assistantRouteId: string | null = null
 function route(): void {
   if (!content) return
 
-  const hash = location.hash.slice(1) || '/'
+  const hash = currentHash().slice(1) || '/'
   if (!/^\/assistant(?:\/|$|\?)/.test(hash)) {
     cancelAssistantRender(content)
   }
@@ -178,8 +186,7 @@ function applyDevGraphThemeSeed(): void {
   history.replaceState(null, '', next)
 }
 
-async function boot(): Promise<void> {
-  const app = document.querySelector<HTMLDivElement>('#app')!
+async function boot(app: HTMLElement): Promise<void> {
   applyDevProfileSeed()
   applyDevGraphThemeSeed()
   await ensureProfile()
@@ -197,8 +204,33 @@ async function boot(): Promise<void> {
       if (panel) mountCloudFooter(panel as HTMLElement, info)
     }
   })
-  window.addEventListener('hashchange', route)
+  if (isEmbeddedApp()) {
+    onEmbeddedHash(route)
+    app.addEventListener('click', (event) => {
+      const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]')
+      if (!link) return
+      event.preventDefault()
+      navigateHash(link.getAttribute('href') || '#/')
+    })
+  } else {
+    window.addEventListener('hashchange', route)
+  }
   route()
+}
+
+export async function mountRegulus(app: HTMLElement): Promise<void> {
+  enableEmbeddedApp()
+  await boot(app)
+}
+
+export function unmountRegulus(): void {
+  content = null
+  unmountAppShell()
+  resetEmbeddedApp()
+}
+
+if (document.querySelector('#app')) {
+  void boot(document.querySelector<HTMLDivElement>('#app')!)
 }
 
 onProfileChange(() => {
@@ -217,4 +249,3 @@ document.addEventListener('click', (e) => {
   void showProfilePicker({ required: false })
 })
 
-void boot()

@@ -4,6 +4,7 @@ import { getActiveProfile } from '../lib/profile'
 import {
   bindModelSwitcher,
   renderLLMSwitcher,
+  resetModelSwitcher,
   setOnLLMChanged,
 } from './model-switcher'
 import { mountBuildNotification } from './build-notification'
@@ -45,8 +46,20 @@ export function getContentEl(): HTMLElement {
   return contentEl
 }
 
+export function unmountAppShell(): void {
+  shellRoot = null
+  contentEl = null
+  breadcrumbEl = null
+  sidebarBound = false
+  lastSidebarCtx = { active: 'home' }
+  cachedShortcuts = null
+  shortcutsFetchPromise = null
+  resetModelSwitcher()
+}
+
 export function mountAppShell(app: HTMLElement): HTMLElement {
-  if (shellRoot) return contentEl!
+  if (shellRoot && contentEl && shellRoot.isConnected) return contentEl
+  unmountAppShell()
 
   const sidebarOpenInitially = readSidebarOpenPreference()
   app.innerHTML = `

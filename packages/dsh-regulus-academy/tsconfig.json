@@ -12,7 +12,15 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "vis-network": ["./node_modules/vis-network"],
+      "vis-data": ["./node_modules/vis-data"],
+      "marked": ["./node_modules/marked"],
+      "dompurify": ["./node_modules/dompurify"]
+    }
   },
-  "include": ["src", "test"]
+  "include": ["src", "test", "../../web/src"],
+  "exclude": ["../../web/src/**/*.test.ts"]
 }

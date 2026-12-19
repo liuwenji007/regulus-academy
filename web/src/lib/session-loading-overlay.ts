@@ -17,7 +17,10 @@ function escapeHtml(s: string): string {
 }
 
 export function getMainContentEl(): HTMLElement | null {
-  return document.getElementById('main-content')
+  return (
+    document.querySelector<HTMLElement>('.ra-product #main-content') ??
+    document.getElementById('main-content')
+  )
 }
 
 function getOverlayEl(): HTMLDivElement | null {

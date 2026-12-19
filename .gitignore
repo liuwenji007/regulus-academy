@@ -4,6 +4,8 @@ web/node_modules/
 packages/dsh-regulus-academy/node_modules/
 packages/dsh-regulus-academy/lib/
 packages/dsh-regulus-academy/assets/
+packages/dsh-regulus-academy/src/client/product-css.ts
+packages/dsh-regulus-academy/src/client/product.css
 web/dist/
 apps/docs/public/
 apps/docs/.vitepress/dist/

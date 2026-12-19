@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import type { SessionSnapshot } from './snapshot.ts'
 
 export const STATE_VERSION = 1
 
@@ -8,16 +9,37 @@ export interface NodeProgress {
   layer: string
 }
 
+export interface LessonMessage {
+  role: 'user' | 'assistant'
+  text: string
+}
+
+export interface LessonState {
+  slug: string
+  nodeKey: string
+  snapshot: SessionSnapshot
+  messages: LessonMessage[]
+  userTurns: number
+}
+
 export interface AcademyState {
   version: number
   workspaceId: string
   workspacePath: string
   progress: Record<string, Record<string, NodeProgress>>
   mistakes: Record<string, string[]>
+  lesson: LessonState | null
 }
 
 export function emptyState(): AcademyState {
-  return { version: STATE_VERSION, workspaceId: '', workspacePath: '', progress: {}, mistakes: {} }
+  return {
+    version: STATE_VERSION,
+    workspaceId: '',
+    workspacePath: '',
+    progress: {},
+    mistakes: {},
+    lesson: null,
+  }
 }
 
 export function parseState(raw: string): AcademyState {
@@ -35,6 +57,27 @@ export function parseState(raw: string): AcademyState {
     workspacePath: typeof data.workspacePath === 'string' ? data.workspacePath : '',
     progress: data.progress,
     mistakes: data.mistakes && typeof data.mistakes === 'object' ? data.mistakes : {},
+    lesson: parseLesson(data.lesson),
+  }
+}
+
+function parseLesson(value: unknown): LessonState | null {
+  if (!value || typeof value !== 'object') return null
+  const lesson = value as Partial<LessonState>
+  if (typeof lesson.slug !== 'string' || typeof lesson.nodeKey !== 'string') return null
+  if (!lesson.snapshot || typeof lesson.snapshot !== 'object') return null
+  if (!Array.isArray(lesson.messages)) return null
+  return {
+    slug: lesson.slug,
+    nodeKey: lesson.nodeKey,
+    snapshot: lesson.snapshot,
+    messages: lesson.messages.filter(
+      (item): item is LessonMessage =>
+        !!item &&
+        (item.role === 'user' || item.role === 'assistant') &&
+        typeof item.text === 'string',
+    ),
+    userTurns: typeof lesson.userTurns === 'number' ? lesson.userTurns : 0,
   }
 }
 

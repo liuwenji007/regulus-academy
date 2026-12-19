@@ -1,6 +1,5 @@
 import { Network, type Data, type Options } from 'vis-network'
 import { DataSet } from 'vis-data'
-import 'vis-network/styles/vis-network.css'
 import type { KnowledgeTree, UserProgress } from './api'
 import {
   type GraphCanvasTheme,

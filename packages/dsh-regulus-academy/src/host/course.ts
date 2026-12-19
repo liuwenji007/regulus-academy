@@ -39,13 +39,21 @@ export interface Course {
   slug: string
   title: string
   description: string
+  parentSlug?: string
+  derivationKeywords?: string[]
+  jumpLabel?: string
   nodes: CourseNode[]
 }
 
 interface TreeFile {
   domain?: string
   slug?: string
+  parent_slug?: string
   description?: string
+  derivation?: {
+    parent_anchor_keywords?: string[]
+    jump_label?: string
+  }
   layers?: Record<
     string,
     {
@@ -170,6 +178,9 @@ export function loadCourses(assetsDir: string): Course[] {
       slug: (tree.slug ?? slug).trim(),
       title: (tree.domain ?? slug).trim(),
       description: (tree.description ?? '').trim(),
+      parentSlug: (tree.parent_slug ?? '').trim(),
+      derivationKeywords: strings(tree.derivation?.parent_anchor_keywords),
+      jumpLabel: (tree.derivation?.jump_label ?? '').trim(),
       nodes,
     })
   }

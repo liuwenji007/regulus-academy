@@ -3,7 +3,7 @@ import type { SessionSnapshot } from '../host/snapshot.ts'
 
 export function RightTab(props: { t: (key: string) => string; snapshot: SessionSnapshot | null }) {
   const snap = props.snapshot
-  if (!snap) return <p className="ra-muted">{props.t('side.empty')}</p>
+  if (!snap) return <p className="ra-muted">从左侧「Regulus 学习」进入课程、星图和教练页。</p>
   return (
     <div className="ra-side">
       <p>
