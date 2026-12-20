@@ -49,6 +49,9 @@ export function apply(ctx: Host): void {
   const identity = new IdentityStore(academy)
   const account = () => ctx.get?.('deepseekAccount')
   let identityReady = bindCurrentLearner(identity, account())
+  let stopWatch = watchAccount(account(), () => {
+    identityReady = bindCurrentLearner(identity, account())
+  })
 
   const apiDeps = {
     academy,
@@ -58,25 +61,37 @@ export function apply(ctx: Host): void {
     defaultUserId: () => identity.learnerId(),
   }
 
-  ctx.effect(() =>
-    watchAccount(account(), () => {
-      identityReady = bindCurrentLearner(identity, account())
-    }),
-  )
+  ctx.effect(() => () => stopWatch())
 
   ctx.effect(() => {
     const off = ctx.on?.('agent/turn-stopping', ((payload: { agent: unknown }) => {
-      void captureTurnSignals({
-        academy,
-        identity,
-        complete: model,
-        agent: payload.agent as LiveAgent,
-      }).catch((error) => ctx.logger?.warn?.('对话信号提取失败', error))
+      const ready = identityReady
+      void ready
+        .then(() =>
+          captureTurnSignals({
+            academy,
+            identity,
+            complete: model,
+            agent: payload.agent as LiveAgent,
+          }),
+        )
+        .catch((error) => ctx.logger?.warn?.('对话信号提取失败', error))
     }) as (...args: never[]) => unknown)
     return () => off?.()
   })
 
   if (typeof ctx.inject !== 'function') return
+  ctx.inject(['deepseekAccount'], (scope) => {
+    scope.effect(() => {
+      stopWatch()
+      const current = () => scope.get?.('deepseekAccount') ?? ctx.get?.('deepseekAccount')
+      identityReady = bindCurrentLearner(identity, current())
+      stopWatch = watchAccount(current(), () => {
+        identityReady = bindCurrentLearner(identity, current())
+      })
+      return () => stopWatch()
+    })
+  })
   ctx.inject(['connection'], (scope) => {
     const guard = (request: Request) =>
       request.headers.get('sec-fetch-site') === 'cross-site'

@@ -239,7 +239,7 @@ export class AssistantController {
       return
     }
     this.state.sending = true
-    const updatePlan = /整理|更新规划|更新方案|重做计划|精简今日|重新规划/.test(text)
+    const updatePlan = /整理|更新规划|更新方案|更新计划|重做计划|精简今日|重新规划/.test(text)
     this.state.synthesizing =
       updatePlan || (this.state.phase !== 'plan_ready' && /方案|规划|计划/.test(text))
     this.state.error = ''

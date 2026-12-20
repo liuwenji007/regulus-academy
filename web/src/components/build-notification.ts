@@ -140,8 +140,14 @@ function renderNotification(): void {
 }
 
 /** 挂载右上角建课进度通知（全局，跨页面） */
+export function resetBuildNotification(): void {
+  host?.remove()
+  host = null
+}
+
 export function mountBuildNotification(root: HTMLElement): void {
-  if (host) return
+  if (host?.isConnected) return
+  resetBuildNotification()
   host = document.createElement('div')
   host.id = 'build-job-notification-host'
   host.className = 'build-job-notification-host'

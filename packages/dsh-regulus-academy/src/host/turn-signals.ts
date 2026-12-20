@@ -31,7 +31,8 @@ export async function captureTurnSignals(opts: {
   complete: () => Complete
   agent: LiveAgent
 }): Promise<void> {
-  if (!opts.identity.listening()) return
+  const started = opts.identity.snapshot()
+  if (!started.listening) return
   const session = opts.agent.session
   if (!session || session.header?.origin === 'subagent') return
   const messages = session.deriveMessages?.() ?? []
@@ -42,9 +43,11 @@ export async function captureTurnSignals(opts: {
     '从学员刚才的话里抽出最多 3 个值得补的概念。只输出 JSON：{"concepts":["..."]}。不要复述原话。',
     [{ role: 'user', text }],
   )
+  const current = opts.identity.snapshot()
+  if (!current.listening || current.learnerId !== started.learnerId) return
   for (const concept of extractConceptsFromModel(raw)) {
     recordChatSignal(opts.academy, {
-      userId: opts.identity.learnerId(),
+      userId: started.learnerId,
       concept,
       sessionId: String(session.id ?? ''),
     })

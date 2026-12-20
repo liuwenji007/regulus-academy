@@ -26,6 +26,7 @@ import { renderImport } from './pages/import'
 import { renderTree } from './pages/tree'
 import { renderGraph } from './pages/graph'
 import { renderCourses } from './pages/courses'
+import { resetSelectionBubble } from './components/aside-selection'
 import { renderCoach, cancelCoachRender } from './pages/coach'
 import { renderChannels } from './pages/channels'
 import { renderSettings } from './pages/settings'
@@ -254,6 +255,7 @@ export function unmountRegulus(): void {
   narrowObserver?.disconnect()
   narrowObserver = null
   content = null
+  resetSelectionBubble()
   unmountAppShell()
   resetEmbeddedApp()
 }

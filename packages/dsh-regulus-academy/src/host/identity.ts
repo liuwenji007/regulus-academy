@@ -8,9 +8,9 @@ export interface LearnerBinding {
 
 export class IdentityStore {
   private current: LearnerBinding = {
-    learnerId: 'dsh-local',
+    learnerId: 'dsh-unbound',
     displayName: '本地学习者',
-    listening: true,
+    listening: false,
   }
 
   constructor(private readonly academy: Academy) {}

@@ -9,8 +9,14 @@ let hideTimer: number | null = null
 /** document 级监听是否已挂上（与容器标记分开，避免只护容器、document 泄漏/重复） */
 let docListenersBound = false
 
+export function resetSelectionBubble(): void {
+  bubbleEl?.remove()
+  bubbleEl = null
+}
+
 function ensureBubble(): HTMLDivElement {
-  if (bubbleEl) return bubbleEl
+  if (bubbleEl?.isConnected) return bubbleEl
+  resetSelectionBubble()
   bubbleEl = document.createElement('div')
   bubbleEl.className = 'aside-selection-bubble'
   bubbleEl.hidden = true

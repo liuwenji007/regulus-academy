@@ -1,5 +1,7 @@
 import { getLLMConfig, getLearningShortcuts, type LearningShortcuts, type LLMConfigResponse } from '../lib/api'
 import { isAppBusy, onAppBusyChange } from '../lib/app-busy'
+import { isEmbeddedApp } from '../lib/app-hash'
+import { isNarrowLayout } from '../lib/narrow-layout'
 import { getActiveProfile } from '../lib/profile'
 import {
   bindModelSwitcher,
@@ -7,7 +9,7 @@ import {
   resetModelSwitcher,
   setOnLLMChanged,
 } from './model-switcher'
-import { mountBuildNotification } from './build-notification'
+import { mountBuildNotification, resetBuildNotification } from './build-notification'
 import { resumePendingDomainBuildJob } from '../lib/domain-build-job'
 import { renderSidebar, setSidebarLLMStatus, type NavKey, type SidebarContext } from './sidebar'
 import { iconPanelLeft, iconChevronRight, iconSettings } from '../lib/icons'
@@ -55,6 +57,7 @@ export function unmountAppShell(): void {
   cachedShortcuts = null
   shortcutsFetchPromise = null
   resetModelSwitcher()
+  resetBuildNotification()
 }
 
 export function mountAppShell(app: HTMLElement): HTMLElement {
@@ -111,7 +114,12 @@ export function mountAppShell(app: HTMLElement): HTMLElement {
 const SIDEBAR_OPEN_KEY = 'regulus:sidebar-open'
 
 function isMobileSidebar(): boolean {
-  return window.matchMedia('(max-width: 768px)').matches
+  const product = document.querySelector<HTMLElement>('.ra-product')
+  return isNarrowLayout({
+    embedded: isEmbeddedApp(),
+    productWidth: product?.clientWidth ?? 0,
+    windowWidth: window.innerWidth,
+  })
 }
 
 function readSidebarOpenPreference(): boolean {
@@ -187,6 +195,15 @@ function bindSidebarOnce(root: HTMLElement): void {
     if (ev.matches) setSidebarOpen(false)
     else setSidebarOpen(readSidebarOpenPreference())
   })
+
+  const product = document.querySelector<HTMLElement>('.ra-product')
+  if (product) {
+    const observer = new ResizeObserver(() => {
+      if (isMobileSidebar()) setSidebarOpen(false)
+      else setSidebarOpen(readSidebarOpenPreference())
+    })
+    observer.observe(product)
+  }
 }
 
 /** 新建 / 删除课程 / 学完后刷新侧栏上一节与今日推荐 */

@@ -1,3 +1,4 @@
+import { isEmbeddedApp } from './app-hash'
 import { rememberProfile } from './known-profiles'
 import type { DomainProfileEntry } from './api'
 
@@ -37,8 +38,10 @@ export function getActiveUserId(): string {
 
 export function setActiveProfile(profile: UserProfile): void {
   activeProfile = profile
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
-  rememberProfile(profile)
+  if (!isEmbeddedApp()) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile))
+    rememberProfile(profile)
+  }
   profileChangeListeners.forEach((fn) => fn(profile))
 }
 

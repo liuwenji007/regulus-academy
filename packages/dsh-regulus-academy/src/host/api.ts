@@ -47,7 +47,7 @@ function planningPhase(phase: unknown): string {
 }
 
 function wantsPlanUpdate(content: string): boolean {
-  return /整理|更新规划|更新方案|重做计划|精简今日|重新规划/.test(content)
+  return /整理|更新规划|更新方案|更新计划|重做计划|精简今日|重新规划/.test(content)
 }
 
 function domainSummary(academy: Academy, user: string, domain: DomainRow) {
@@ -155,21 +155,29 @@ export async function handleApi(
       return json(publicUser(user))
     }
     if (route === '/api/users' && method === 'GET') {
+      if (deps.defaultUserId) {
+        const user = academy.getUser(uid)
+        return json({ users: user ? [publicUser(user)] : [] })
+      }
       return json({ users: academy.listUsers().map(publicUser) })
     }
     if (route === '/api/users' && method === 'POST') {
+      if (deps.defaultUserId) return error('嵌入模式不能新建学习角色', 403)
       const body = (await request.json()) as { displayName?: string }
       return json(publicUser(academy.createUser(String(body.displayName ?? ''))))
     }
     const userDelete = route.match(/^\/api\/users\/([^/]+)$/)
     if (userDelete && method === 'DELETE') {
+      const id = decodeURIComponent(userDelete[1])
+      if (deps.defaultUserId && id !== uid) return error('不能删除其他学习者', 403)
       const body = (await request.json()) as { confirmName?: string }
-      academy.deleteUser(decodeURIComponent(userDelete[1]), String(body.confirmName ?? ''))
+      academy.deleteUser(id, String(body.confirmName ?? ''))
       return json({ status: 'ok' })
     }
     const onboard = route.match(/^\/api\/users\/([^/]+)\/onboarding$/)
     if (onboard && method === 'POST') {
       const id = decodeURIComponent(onboard[1])
+      if (deps.defaultUserId && id !== uid) return error('不能修改其他学习者', 403)
       const body = (await request.json()) as {
         role?: string
         background?: string
