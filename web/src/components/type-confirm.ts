@@ -1,3 +1,5 @@
+import { mountOverlay } from '../lib/overlay-host'
+
 /** 与角色/课程删除一致的「输入名称以确认」二次确认弹层 */
 
 export interface TypeConfirmOptions {
@@ -48,7 +50,7 @@ export function showTypeConfirm(options: TypeConfirmOptions): Promise<boolean> {
         </div>
       </div>
     `
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
 
     const input = overlay.querySelector<HTMLInputElement>('#type-confirm-input')!
     const okBtn = overlay.querySelector<HTMLButtonElement>('#type-confirm-ok-btn')!

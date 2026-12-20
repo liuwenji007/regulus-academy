@@ -1,4 +1,5 @@
 import { deleteDomain, regenerateDomain, getUserProgress, ApiError, type BuildDomainResult } from '../lib/api'
+import { mountOverlay } from '../lib/overlay-host'
 import { tryRecoverFromQuotaError } from '../lib/cloud'
 import { setAppBusy, clearAppBusyIf } from '../lib/app-busy'
 
@@ -78,7 +79,7 @@ export function showDomainConfirm(options: DomainConfirmOptions): Promise<Domain
         </div>
       </div>
     `
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
 
     const modalEl = overlay.querySelector<HTMLElement>('.domain-action-modal')!
     const loadingEl = overlay.querySelector<HTMLElement>('.domain-action-loading')!

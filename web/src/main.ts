@@ -16,6 +16,7 @@ import {
 } from './lib/app-hash'
 import { navigateHash } from './lib/navigate'
 import { ensureProfile, showProfilePicker } from './components/profile-picker'
+import { getCurrentLearner } from './lib/api'
 import { needsOnboarding, showOnboardingCard } from './components/onboarding-card'
 import { getActiveProfile, onProfileChange, setActiveProfile, type UserProfile } from './lib/profile'
 import { setGraphCanvasTheme } from './lib/graph-canvas-theme'
@@ -42,6 +43,7 @@ let coachRouteRaf = 0
 let coachRouteId: string | null = null
 let assistantRouteRaf = 0
 let assistantRouteId: string | null = null
+let narrowObserver: ResizeObserver | null = null
 
 function route(): void {
   if (!content) return
@@ -115,11 +117,19 @@ function route(): void {
   }
 
   if (hash === '/settings/channels') {
+    if (isEmbeddedApp()) {
+      navigateHash('/settings/profile')
+      return
+    }
     void renderChannels(content)
     return
   }
 
   if (hash === '/settings/model') {
+    if (isEmbeddedApp()) {
+      navigateHash('/settings/profile')
+      return
+    }
     void renderModelSettings(content)
     return
   }
@@ -135,6 +145,10 @@ function route(): void {
   }
 
   if (hash === '/admin') {
+    if (isEmbeddedApp()) {
+      navigateHash('/settings/profile')
+      return
+    }
     void renderAdmin(content)
     return
   }
@@ -189,12 +203,17 @@ function applyDevGraphThemeSeed(): void {
 async function boot(app: HTMLElement): Promise<void> {
   applyDevProfileSeed()
   applyDevGraphThemeSeed()
-  await ensureProfile()
-  const active = getActiveProfile()
-  if (active && needsOnboarding(active)) {
-    const outcome = await showOnboardingCard(active.id)
-    if (outcome) {
-      setActiveProfile(outcome.user)
+  if (isEmbeddedApp()) {
+    const current = await getCurrentLearner()
+    setActiveProfile(current)
+  } else {
+    await ensureProfile()
+    const active = getActiveProfile()
+    if (active && needsOnboarding(active)) {
+      const outcome = await showOnboardingCard(active.id)
+      if (outcome) {
+        setActiveProfile(outcome.user)
+      }
     }
   }
   content = mountAppShell(app)
@@ -220,10 +239,20 @@ async function boot(app: HTMLElement): Promise<void> {
 
 export async function mountRegulus(app: HTMLElement): Promise<void> {
   enableEmbeddedApp()
+  app.classList.add('ra-embedded')
+  const syncNarrow = () => {
+    app.classList.toggle('ra-narrow', app.clientWidth > 0 && app.clientWidth <= 768)
+  }
+  syncNarrow()
+  narrowObserver?.disconnect()
+  narrowObserver = new ResizeObserver(syncNarrow)
+  narrowObserver.observe(app)
   await boot(app)
 }
 
 export function unmountRegulus(): void {
+  narrowObserver?.disconnect()
+  narrowObserver = null
   content = null
   unmountAppShell()
   resetEmbeddedApp()
@@ -246,6 +275,7 @@ document.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('#switch-profile-btn')
   if (!btn) return
   e.preventDefault()
+  if (isEmbeddedApp()) return
   void showProfilePicker({ required: false })
 })
 

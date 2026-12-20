@@ -113,11 +113,20 @@ export class Academy {
     const name = displayName.trim()
     if (!name) throw new Error('请填写名字')
     const id = randomUUID()
-    const created = nowIso()
+    return this.ensureUser(id, name)
+  }
+
+  ensureUser(id: string, displayName: string): UserRow {
+    const existing = this.getUser(id)
+    if (existing) {
+      this.seedBuiltins(id)
+      return existing
+    }
+    const name = displayName.trim() || '本地学习者'
     this.db.run('INSERT INTO users (id, display_name, created_at) VALUES (?, ?, ?)', [
       id,
       name,
-      created,
+      nowIso(),
     ])
     this.seedBuiltins(id)
     return this.getUser(id)!

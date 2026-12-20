@@ -1,4 +1,5 @@
 import type { DomainSummary } from '../lib/api'
+import { mountOverlay } from '../lib/overlay-host'
 
 export type RelatedBuildChoice = 'merge' | 'separate' | 'cancel'
 
@@ -77,7 +78,7 @@ export function showRelatedBuildConfirm(
         </div>
       </div>
     `
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
 
     const close = (choice: RelatedBuildChoice) => {
       overlay.remove()

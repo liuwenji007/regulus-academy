@@ -1,4 +1,9 @@
+import { isEmbeddedApp } from './app-hash'
 import { getActiveUserId } from './profile'
+
+function requestUserId(): string {
+  return isEmbeddedApp() ? '' : getActiveUserId()
+}
 
 const API_BASE = ''
 
@@ -392,7 +397,7 @@ export class SessionBusyError extends ApiError {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
@@ -505,6 +510,10 @@ export async function refineUserProfile(supplement: string): Promise<UserProfile
 
 export async function migrateUserProfile(): Promise<UserProfile> {
   return request<UserProfile>('/api/users/profile/migrate', { method: 'POST' })
+}
+
+export async function getCurrentLearner(): Promise<UserProfile> {
+  return request<UserProfile>('/api/users/current')
 }
 
 export async function listUsers(): Promise<UserProfile[]> {
@@ -728,7 +737,7 @@ export async function submitDomainBuildFromSource(
   input: { file?: File; url?: string },
   options?: { name?: string; goal?: string; force?: boolean }
 ): Promise<{ jobId: string }> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   let res: Response
   if (input.file) {
     const form = new FormData()
@@ -972,7 +981,7 @@ export async function exportCoachCLI(platform?: string): Promise<string> {
 }
 
 export async function exportDomainZip(domainId: string): Promise<SkillExportMeta> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   const res = await fetch(`${API_BASE}/api/domain/${domainId}/export`, {
     headers: userId ? { 'X-User-Id': userId } : {},
   })
@@ -999,7 +1008,7 @@ export async function exportDomainZip(domainId: string): Promise<SkillExportMeta
 
 /** 导出 Obsidian vault zip，触发浏览器下载，返回文件名 */
 export async function exportDomainVault(domainId: string): Promise<string> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   const res = await fetch(`${API_BASE}/api/domain/${domainId}/export/vault`, {
     headers: userId ? { 'X-User-Id': userId } : {},
   })
@@ -1259,7 +1268,7 @@ export async function sendMessageStream(
   content: string,
   handlers?: SendMessageStreamHandlers
 ): Promise<MessageResponse> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   const res = await fetch(`${API_BASE}/api/session/message/stream`, {
     method: 'POST',
     headers: {
@@ -1643,7 +1652,7 @@ export async function addDomainSource(
   domainId: string,
   input: { file?: File; url?: string; text?: string; name?: string }
 ): Promise<DomainSourceMeta[]> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   let res: Response
   if (input.file) {
     const form = new FormData()
@@ -1696,7 +1705,7 @@ export async function asideAskStream(
   },
   handlers?: AsideAskStreamHandlers
 ): Promise<string> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   const res = await fetch(`${API_BASE}/api/aside/ask/stream`, {
     method: 'POST',
     headers: {

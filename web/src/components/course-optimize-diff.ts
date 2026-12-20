@@ -3,6 +3,7 @@ import {
   type OptimizePatch,
   type OptimizePatchItem,
 } from '../lib/api'
+import { mountOverlay } from '../lib/overlay-host'
 
 export interface CourseOptimizeDiffOptions {
   domainId: string
@@ -45,7 +46,7 @@ export function showCourseOptimizeDiff(options: CourseOptimizeDiffOptions): void
       </div>
     </div>
   `
-  document.body.appendChild(overlay)
+  mountOverlay(overlay)
 
   const close = () => overlay.remove()
   overlay.querySelector('#optimize-cancel-btn')?.addEventListener('click', close)

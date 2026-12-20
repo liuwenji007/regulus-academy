@@ -1,4 +1,5 @@
 import { fadeOutAndRemove } from './loading-transition'
+import { overlayHost } from './overlay-host'
 
 const OVERLAY_ID = 'tree-session-overlay'
 
@@ -38,7 +39,7 @@ export function setTreeSessionOverlay(active: boolean, opts?: TreeSessionOverlay
 
   host?.scrollTo({ top: 0 })
   host?.classList.add('has-tree-session-loading')
-  document.body.classList.add('has-tree-session-overlay')
+  overlayHost().classList.add('has-tree-session-overlay')
 
   let overlay = getOverlayEl()
   if (!overlay) {
@@ -49,7 +50,7 @@ export function setTreeSessionOverlay(active: boolean, opts?: TreeSessionOverlay
     overlay.setAttribute('aria-modal', 'true')
     overlay.setAttribute('aria-busy', 'true')
     overlay.setAttribute('aria-live', 'polite')
-    document.body.appendChild(overlay)
+    overlayHost().appendChild(overlay)
   }
 
   overlay.innerHTML = `
@@ -65,7 +66,7 @@ export function setTreeSessionOverlay(active: boolean, opts?: TreeSessionOverlay
 export async function fadeClearTreeSessionOverlay(): Promise<void> {
   const host = getMainContentEl()
   host?.classList.remove('has-tree-session-loading')
-  document.body.classList.remove('has-tree-session-overlay')
+  overlayHost().classList.remove('has-tree-session-overlay')
 
   const overlay = getOverlayEl()
   if (overlay) await fadeOutAndRemove(overlay)
@@ -75,6 +76,6 @@ export async function fadeClearTreeSessionOverlay(): Promise<void> {
 export function clearTreeSessionOverlay(): void {
   const host = getMainContentEl()
   host?.classList.remove('has-tree-session-loading')
-  document.body.classList.remove('has-tree-session-overlay')
+  overlayHost().classList.remove('has-tree-session-overlay')
   getOverlayEl()?.remove()
 }

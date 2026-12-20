@@ -1,4 +1,5 @@
 import { saveUserLLMKey } from '../lib/cloud'
+import { mountOverlay } from '../lib/overlay-host'
 
 export function showByokModal(kind: 'message' | 'build' = 'message'): Promise<boolean> {
   const title = kind === 'build' ? '填写 API Key 继续建课' : '填写你的 API Key 继续'
@@ -49,7 +50,7 @@ export function showByokModal(kind: 'message' | 'build' = 'message'): Promise<bo
         errEl.innerHTML = `<div class="alert alert-error">${escapeHtml(e instanceof Error ? e.message : '保存失败')}</div>`
       }
     })
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
   })
 }
 

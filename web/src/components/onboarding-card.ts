@@ -1,4 +1,5 @@
 import { submitOnboarding, ApiError, type UserProfile } from '../lib/api'
+import { mountOverlay } from '../lib/overlay-host'
 
 export interface OnboardingResult {
   user: UserProfile
@@ -95,7 +96,7 @@ export function showOnboardingCard(userId: string): Promise<OnboardingResult | n
       })()
     })
 
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
     roleInput.focus()
   })
 }

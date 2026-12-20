@@ -168,3 +168,14 @@ CREATE TABLE IF NOT EXISTS domain_sources (
   byte_size INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS chat_signals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  concept TEXT NOT NULL,
+  hit_count INTEGER NOT NULL DEFAULT 1,
+  last_hit_at TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL,
+  UNIQUE (user_id, concept)
+);

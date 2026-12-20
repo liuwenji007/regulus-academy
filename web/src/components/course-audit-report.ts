@@ -1,4 +1,5 @@
 import type { CourseAuditReport, AuditFinding } from '../lib/api'
+import { mountOverlay } from '../lib/overlay-host'
 
 export interface CourseAuditReportOptions {
   report: CourseAuditReport
@@ -136,7 +137,7 @@ export function showCourseAuditReport(options: CourseAuditReportOptions): void {
       </footer>
     </div>
   `
-  document.body.appendChild(overlay)
+  mountOverlay(overlay)
 
   const close = () => overlay.remove()
   overlay.querySelector('#audit-close-btn')?.addEventListener('click', close)

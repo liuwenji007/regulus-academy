@@ -1,3 +1,5 @@
+import { mountOverlay } from '../lib/overlay-host'
+
 /** 自定义领域名称输入弹层（替代原生 prompt） */
 
 export function showDomainFieldNameDialog(initial = ''): Promise<string | null> {
@@ -26,7 +28,7 @@ export function showDomainFieldNameDialog(initial = ''): Promise<string | null> 
         </div>
       </div>
     `
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
 
     const input = overlay.querySelector<HTMLInputElement>('#domain-field-name-input')!
     const okBtn = overlay.querySelector<HTMLButtonElement>('#domain-field-name-ok')!
