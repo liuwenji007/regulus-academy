@@ -1,4 +1,4 @@
-import { currentHash } from '../lib/app-hash'
+import { currentHash, isEmbeddedApp } from '../lib/app-hash'
 import {
   getDomainTree,
   getUserProgress,
@@ -217,11 +217,13 @@ export async function renderTree(
     const pct = total > 0 ? Math.round((completed / total) * 100) : 0
     const extendEligible = extendElig?.eligible === true
 
+    let nextNode: { key: string; layer: string } | undefined
     let nextHint = ''
     outer: for (const layer of tree.layers) {
       for (const node of layer.nodes) {
         const st = progressMap.get(node.key)
         if (!st || st.status !== 'completed') {
+          nextNode = { key: node.key, layer: layer.key }
           nextHint = node.title
           break outer
         }
@@ -275,7 +277,12 @@ export async function renderTree(
                 </p>
               </div>
             </div>
-            <div class="domain-actions">
+            ${isEmbeddedApp() ? `
+              <div class="ra-course-tools">
+                ${nextNode ? `<button type="button" class="btn btn-primary" id="ra-next">${completed || progressMap.get(nextNode.key)?.status === 'in_progress' ? '继续学习' : '开始学习'} →</button>` : ''}
+                <button type="button" class="btn btn-ghost" id="ra-manage" aria-controls="ra-course-actions" aria-expanded="false">课程管理</button>
+              </div>` : ''}
+            <div class="domain-actions" ${isEmbeddedApp() ? 'id="ra-course-actions" hidden' : ''}>
               <label class="domain-field">
                 <span>领域</span>
                 <select class="domain-field-select" id="domain-field-select" aria-label="所属领域"></select>
@@ -515,6 +522,18 @@ export async function renderTree(
         }
       })()
     })
+
+    container.querySelector('#ra-next')?.addEventListener('click', () => {
+      if (nextNode) openNode(nextNode.key, nextNode.layer)
+    })
+    const manage = container.querySelector('#ra-manage')
+    const actions = container.querySelector<HTMLElement>('#ra-course-actions')
+    if (manage && actions) {
+      manage.addEventListener('click', () => {
+        actions.hidden = !actions.hidden
+        manage.setAttribute('aria-expanded', String(!actions.hidden))
+      })
+    }
 
     bindNodeList(container, (nodeKey, layer) => void openNode(nodeKey, layer))
     bindNodeAssetPanels(container, assets, (_nodeKey, note, concepts) => {

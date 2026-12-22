@@ -1,16 +1,11 @@
-const ROOTS = [
-  '.ra-product',
-  '.profile-overlay',
-  '.tree-session-overlay',
-  '.aside-selection-bubble',
-]
-
+// Overlays mount inside .ra-product too. Never reset matching elements in the host.
 function scopeSelector(selector: string): string {
   const trimmed = selector.trim()
   if (!trimmed) return trimmed
-  if (trimmed === ':root' || trimmed === 'html' || trimmed === 'body') return ROOTS.join(', ')
-  if (trimmed === '*') return ROOTS.map((root) => `${root}, ${root} *`).join(', ')
-  return ROOTS.map((root) => `${root} ${trimmed}`).join(', ')
+  if (trimmed === ':root' || trimmed === 'html' || trimmed === 'body') return '.ra-product'
+  if (trimmed.startsWith('body.')) return `.ra-product${trimmed.slice(4)}`
+  if (trimmed === '*') return '.ra-product, .ra-product *'
+  return `.ra-product ${trimmed}`
 }
 
 function scopeSelectors(selectors: string): string {
@@ -44,10 +39,25 @@ function skipBlock(css: string, i: number): number {
   return i
 }
 
+// Keyframes share the document namespace, including common names like spin.
 export function scopeProductCss(css: string): string {
+  const names = new Set(Array.from(css.matchAll(/@keyframes\s+([\w-]+)/g), (m) => m[1]))
+  const renamed = css.replace(
+    /(@keyframes\s+|animation(?:-name)?:\s*)([\w-]+)/g,
+    (match, prefix, name) => (names.has(name) ? `${prefix}ra-${name}` : match),
+  )
+  return scopeRules(renamed)
+}
+
+function scopeRules(css: string): string {
   let out = ''
   let i = 0
   while (i < css.length) {
+    // Whitespace before an at-rule must not turn it into a selector.
+    if (/\s/.test(css[i])) {
+      out += css[i++]
+      continue
+    }
     if (css.startsWith('/*', i)) {
       const end = skipComment(css, i)
       out += css.slice(i, end)
@@ -63,7 +73,9 @@ export function scopeProductCss(css: string): string {
         i = end
         continue
       }
-      const header = css.slice(i, brace)
+      const header = css
+        .slice(i, brace)
+        .replace(/^@media\s+(?=\((?:min|max)-width:)/, '@container ')
       if (/^@(keyframes|font-face|property)/.test(header.trim())) {
         const end = skipBlock(css, brace)
         out += css.slice(i, end)
@@ -72,7 +84,7 @@ export function scopeProductCss(css: string): string {
       }
       out += `${header}{`
       const innerEnd = skipBlock(css, brace) - 1
-      out += `${scopeProductCss(css.slice(brace + 1, innerEnd))}}`
+      out += `${scopeRules(css.slice(brace + 1, innerEnd))}}`
       i = innerEnd + 1
       continue
     }

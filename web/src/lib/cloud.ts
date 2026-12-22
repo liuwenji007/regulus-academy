@@ -1,3 +1,4 @@
+import { apiFetch } from './api-fetch'
 import { getActiveUserId } from './profile'
 import { ApiError, QuotaExceededError } from './api'
 import { showByokModal } from '../components/byok-modal'
@@ -41,7 +42,7 @@ export function isCloudDeployment(info?: CloudInfo | null): boolean {
 }
 
 export async function fetchCloudInfo(): Promise<CloudInfo> {
-  const res = await fetch('/api/cloud/info')
+  const res = await apiFetch('/api/cloud/info')
   if (!res.ok) {
     return { deployment: 'selfhosted', githubUrl: '', docsUrl: '', demoUrl: '', demoLabel: '', selfHostHint: '', quotaDaily: 0, quotaDailyBuilds: 0 }
   }
@@ -55,7 +56,7 @@ export function getCachedCloudInfo(): CloudInfo | null {
 }
 
 export async function fetchCloudStats(): Promise<CloudStats> {
-  const res = await fetch('/api/cloud/stats')
+  const res = await apiFetch('/api/cloud/stats')
   if (!res.ok) throw new ApiError('无法加载共学统计')
   return res.json() as Promise<CloudStats>
 }
@@ -63,7 +64,7 @@ export async function fetchCloudStats(): Promise<CloudStats> {
 export async function fetchLLMQuota(): Promise<LLMQuota> {
   const userId = getActiveUserId()
   if (!userId) throw new ApiError('未选择学习角色')
-  const res = await fetch('/api/user/llm-quota', {
+  const res = await apiFetch('/api/user/llm-quota', {
     headers: { 'X-User-Id': userId },
   })
   const data = await res.json()
@@ -78,7 +79,7 @@ export async function saveUserLLMKey(payload: {
   model?: string
 }): Promise<void> {
   const userId = getActiveUserId()
-  const res = await fetch('/api/user/llm-key', {
+  const res = await apiFetch('/api/user/llm-key', {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',

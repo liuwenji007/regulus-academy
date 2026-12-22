@@ -12,11 +12,13 @@ import {
 import { mountBuildNotification, resetBuildNotification } from './build-notification'
 import { resumePendingDomainBuildJob } from '../lib/domain-build-job'
 import { renderSidebar, setSidebarLLMStatus, type NavKey, type SidebarContext } from './sidebar'
+import { embeddedNavigation, syncEmbeddedNavigation } from './embedded-navigation'
 import { iconPanelLeft, iconChevronRight, iconSettings } from '../lib/icons'
 import {
   asideToggleButtonHtml,
   bindAsideToggle,
   mountAsidePanel,
+  unmountAsidePanel,
 } from './aside-panel'
 
 let shellRoot: HTMLElement | null = null
@@ -49,6 +51,8 @@ export function getContentEl(): HTMLElement {
 }
 
 export function unmountAppShell(): void {
+  unmountAsidePanel()
+  sidebarUpdateSeq++
   shellRoot = null
   contentEl = null
   breadcrumbEl = null
@@ -64,16 +68,17 @@ export function mountAppShell(app: HTMLElement): HTMLElement {
   if (shellRoot && contentEl && shellRoot.isConnected) return contentEl
   unmountAppShell()
 
-  const sidebarOpenInitially = readSidebarOpenPreference()
+  const embedded = isEmbeddedApp()
+  const sidebarOpenInitially = !embedded && readSidebarOpenPreference()
   app.innerHTML = `
     <div class="app-shell${sidebarOpenInitially ? ' sidebar-open' : ''}" id="app-shell">
-      <div id="sidebar-slot"></div>
+      ${embedded ? '' : '<div id="sidebar-slot"></div>'}
       <div class="main-panel">
         <header class="main-header">
           <div class="main-header-start">
-            <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="${sidebarOpenInitially ? '收起侧栏' : '展开侧栏'}" aria-expanded="${sidebarOpenInitially ? 'true' : 'false'}" aria-controls="sidebar" title="${sidebarOpenInitially ? '收起侧栏' : '展开侧栏'}">
+            ${embedded ? embeddedNavigation() : `<button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="${sidebarOpenInitially ? '收起侧栏' : '展开侧栏'}" aria-expanded="${sidebarOpenInitially ? 'true' : 'false'}" aria-controls="sidebar" title="${sidebarOpenInitially ? '收起侧栏' : '展开侧栏'}">
               ${iconPanelLeft()}
-            </button>
+            </button>`}
             <nav class="breadcrumb" id="breadcrumb" aria-label="面包屑"></nav>
           </div>
           <div class="main-header-actions">
@@ -95,17 +100,17 @@ export function mountAppShell(app: HTMLElement): HTMLElement {
   contentEl = app.querySelector('#page-content')!
   breadcrumbEl = app.querySelector('#breadcrumb')!
 
-  setOnLLMChanged(() => {
-    void refreshLLMStatus(true)
-  })
-  onAppBusyChange(() => applySidebarLLMBadge())
   mountBuildNotification(app)
   void resumePendingDomainBuildJob({ onReleased: refreshLLMStatusAfterBusy })
-  void updateSidebar({ active: 'home' })
   const shell = app.querySelector('#app-shell') as HTMLElement
-  setSidebarOpen(sidebarOpenInitially)
-  bindSidebarOnce(shell)
-  bindModelSwitcher(shell)
+  if (!embedded) {
+    setOnLLMChanged(() => void refreshLLMStatus(true))
+    onAppBusyChange(() => applySidebarLLMBadge())
+    void updateSidebar({ active: 'home' })
+    setSidebarOpen(sidebarOpenInitially)
+    bindSidebarOnce(shell)
+    bindModelSwitcher(shell)
+  }
   mountAsidePanel(shell)
   bindAsideToggle(shell)
   return contentEl
@@ -195,15 +200,6 @@ function bindSidebarOnce(root: HTMLElement): void {
     if (ev.matches) setSidebarOpen(false)
     else setSidebarOpen(readSidebarOpenPreference())
   })
-
-  const product = document.querySelector<HTMLElement>('.ra-product')
-  if (product) {
-    const observer = new ResizeObserver(() => {
-      if (isMobileSidebar()) setSidebarOpen(false)
-      else setSidebarOpen(readSidebarOpenPreference())
-    })
-    observer.observe(product)
-  }
 }
 
 /** 新建 / 删除课程 / 学完后刷新侧栏上一节与今日推荐 */
@@ -259,6 +255,11 @@ async function loadSidebarShortcuts(force: boolean): Promise<{ shortcuts: Learni
 export async function updateSidebar(ctx: Partial<SidebarContext>): Promise<void> {
   if (!shellRoot) return
   lastSidebarCtx = { ...lastSidebarCtx, ...ctx }
+  if (isEmbeddedApp()) {
+    syncEmbeddedNavigation(shellRoot, lastSidebarCtx.active)
+    syncHeaderNav(lastSidebarCtx.active)
+    return
+  }
   const seq = ++sidebarUpdateSeq
 
   let shortcuts: LearningShortcuts | null | undefined = lastSidebarCtx.shortcuts
@@ -315,6 +316,11 @@ function syncHeaderNav(active: NavKey): void {
 
 export function setBreadcrumb(items: { label: string; href?: string; badge?: string }[]): void {
   if (!breadcrumbEl) return
+  if (isEmbeddedApp()) {
+    // Primary destinations already have a tab. Keep the course trail in lessons.
+    items = items.slice(lastSidebarCtx.active === 'coach' ? 2 : 1)
+    breadcrumbEl.hidden = items.length < 2 || lastSidebarCtx.active === 'tree'
+  }
   if (items.length === 0) {
     breadcrumbEl.innerHTML = ''
     return
@@ -335,7 +341,7 @@ export function setBreadcrumb(items: { label: string; href?: string; badge?: str
 }
 
 export async function refreshLLMStatus(force = false): Promise<void> {
-  if (!shellRoot) return
+  if (!shellRoot || isEmbeddedApp()) return
   const seq = ++llmRefreshSeq
 
   if (isAppBusy()) {

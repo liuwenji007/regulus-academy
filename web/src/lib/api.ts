@@ -1,3 +1,4 @@
+import { apiFetch } from './api-fetch'
 import { isEmbeddedApp } from './app-hash'
 import { getActiveUserId } from './profile'
 
@@ -97,6 +98,7 @@ export interface CourseLinks {
 }
 
 export interface PublicDomainEntry {
+  domainId?: string
   slug: string
   name: string
   description: string
@@ -398,7 +400,7 @@ export class SessionBusyError extends ApiError {
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const userId = requestUserId()
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await apiFetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -745,13 +747,13 @@ export async function submitDomainBuildFromSource(
     if (options?.name?.trim()) form.append('name', options.name.trim())
     if (options?.goal?.trim()) form.append('goal', options.goal.trim())
     if (options?.force) form.append('force', 'true')
-    res = await fetch(`${API_BASE}/api/domain/build/from-source`, {
+    res = await apiFetch(`${API_BASE}/api/domain/build/from-source`, {
       method: 'POST',
       headers: userId ? { 'X-User-Id': userId } : {},
       body: form,
     })
   } else if (input.url?.trim()) {
-    res = await fetch(`${API_BASE}/api/domain/build/from-source`, {
+    res = await apiFetch(`${API_BASE}/api/domain/build/from-source`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -912,7 +914,7 @@ function parseDispositionFilename(disposition: string, fallback: string): string
 }
 
 export async function exportCoachSkillZip(): Promise<string> {
-  const res = await fetch(`${API_BASE}/api/coach/export`)
+  const res = await apiFetch(`${API_BASE}/api/coach/export`)
   if (!res.ok) {
     throw new ApiError(`下载失败 (${res.status})`)
   }
@@ -964,7 +966,7 @@ export async function detectCLIPlatform(): Promise<string> {
 
 export async function exportCoachCLI(platform?: string): Promise<string> {
   const p = platform ?? (await detectCLIPlatform())
-  const res = await fetch(`${API_BASE}/api/coach/cli?platform=${encodeURIComponent(p)}`)
+  const res = await apiFetch(`${API_BASE}/api/coach/cli?platform=${encodeURIComponent(p)}`)
   if (!res.ok) {
     throw new ApiError(`CLI 下载失败 (${res.status})，请从 GitHub Releases 获取`)
   }
@@ -982,7 +984,7 @@ export async function exportCoachCLI(platform?: string): Promise<string> {
 
 export async function exportDomainZip(domainId: string): Promise<SkillExportMeta> {
   const userId = requestUserId()
-  const res = await fetch(`${API_BASE}/api/domain/${domainId}/export`, {
+  const res = await apiFetch(`${API_BASE}/api/domain/${domainId}/export`, {
     headers: userId ? { 'X-User-Id': userId } : {},
   })
   if (!res.ok) {
@@ -1009,7 +1011,7 @@ export async function exportDomainZip(domainId: string): Promise<SkillExportMeta
 /** 导出 Obsidian vault zip，触发浏览器下载，返回文件名 */
 export async function exportDomainVault(domainId: string): Promise<string> {
   const userId = requestUserId()
-  const res = await fetch(`${API_BASE}/api/domain/${domainId}/export/vault`, {
+  const res = await apiFetch(`${API_BASE}/api/domain/${domainId}/export/vault`, {
     headers: userId ? { 'X-User-Id': userId } : {},
   })
   if (!res.ok) {
@@ -1269,7 +1271,7 @@ export async function sendMessageStream(
   handlers?: SendMessageStreamHandlers
 ): Promise<MessageResponse> {
   const userId = requestUserId()
-  const res = await fetch(`${API_BASE}/api/session/message/stream`, {
+  const res = await apiFetch(`${API_BASE}/api/session/message/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1657,13 +1659,13 @@ export async function addDomainSource(
   if (input.file) {
     const form = new FormData()
     form.append('file', input.file)
-    res = await fetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
+    res = await apiFetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
       method: 'POST',
       headers: userId ? { 'X-User-Id': userId } : {},
       body: form,
     })
   } else {
-    res = await fetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
+    res = await apiFetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1706,7 +1708,7 @@ export async function asideAskStream(
   handlers?: AsideAskStreamHandlers
 ): Promise<string> {
   const userId = requestUserId()
-  const res = await fetch(`${API_BASE}/api/aside/ask/stream`, {
+  const res = await apiFetch(`${API_BASE}/api/aside/ask/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

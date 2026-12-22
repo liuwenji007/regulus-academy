@@ -40,6 +40,28 @@ async function createUser(deps: ReturnType<typeof setup>['deps']) {
 }
 
 describe('acceptance api', () => {
+  it('opens the current learner’s existing built-in tree from the catalog', async () => {
+    const { academy, deps } = setup()
+    const first = await createUser(deps)
+    const second = await createUser(deps)
+    const path = '/api/domains/public'
+    for (const learner of [first, second]) {
+      const response = await handleApi(
+        { ...deps, defaultUserId: () => learner.id },
+        new Request('http://regulus.local/api/domains/public'),
+        path,
+        'GET',
+      )
+      const { domains } = (await response.json()) as {
+        domains: { slug: string; domainId: string }[]
+      }
+      expect(domains.length).toBeGreaterThan(0)
+      for (const entry of domains) {
+        expect(academy.getDomain(learner.id, entry.domainId)?.slug).toBe(entry.slug)
+      }
+    }
+  })
+
   it('returns sidebar shortcuts after a builtin course is opened', async () => {
     const { academy, deps } = setup()
     const user = await createUser(deps)

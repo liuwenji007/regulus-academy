@@ -97,7 +97,7 @@ export async function startPublicDomain(
     return
   }
   btn.disabled = true
-  const prev = btn.textContent
+  const prev = Array.from(btn.childNodes)
   btn.textContent = '加载中…'
   if (errEl) errEl.innerHTML = ''
   if (toastEl) toastEl.innerHTML = ''
@@ -122,7 +122,7 @@ export async function startPublicDomain(
         newCourseName: result.intent?.displayName ?? name,
       })
       btn.disabled = false
-      btn.textContent = prev ?? '开始学习'
+      btn.replaceChildren(...prev)
       if (choice === 'merge') {
         await startPublicDomain(btn, { ...options, action: 'merge' })
         return
@@ -168,6 +168,6 @@ export async function startPublicDomain(
       await setPageBuildLoading(page, false)
     }
     btn.disabled = false
-    btn.textContent = prev ?? '开始学习'
+    btn.replaceChildren(...prev)
   }
 }

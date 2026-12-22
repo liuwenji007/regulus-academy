@@ -22,7 +22,7 @@ import {
   type AssistantViewState,
 } from './assistant-render'
 import { isAssistantRoute } from './assistant-route'
-import { navigateHash } from './navigate'
+import { navigateHash, replaceAppHash } from './navigate'
 import { startNodeSession } from './start-node-session'
 
 export class AssistantController {
@@ -347,8 +347,8 @@ export class AssistantController {
           plan: started.plan ?? null,
         }
         const assistantHash = `#/assistant/${sid}`
-        if (sid && currentHash().startsWith('#/assistant') && currentHash() !== assistantHash) {
-          history.replaceState(null, '', `${location.pathname}${location.search}${assistantHash}`)
+        if (sid && currentHash().startsWith('#/assistant')) {
+          replaceAppHash(assistantHash)
         }
       }
 

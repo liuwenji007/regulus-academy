@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from 'react'
+import { setApiFetch } from '../../../../web/src/lib/api-fetch.ts'
 import { mountRegulus, unmountRegulus } from '../../../../web/src/main.ts'
-import { installApiProxy } from './proxy.ts'
+import { proxyFetch } from './proxy.ts'
+
+setApiFetch(proxyFetch)
 
 async function currentLearnerId(): Promise<string> {
   try {
-    const response = await fetch('/api/users/current')
+    const response = await proxyFetch('/api/users/current')
     if (!response.ok) return ''
     const body = (await response.json()) as { id?: string }
     return body.id ?? ''
@@ -18,26 +21,33 @@ export function ProductPage() {
   useEffect(() => {
     const root = ref.current
     if (!root) return
-    const restore = installApiProxy()
+    let disposed = false
     let learner = ''
-    let timer = 0
     const mount = async () => {
+      learner = ''
       unmountRegulus()
       root.replaceChildren()
-      await mountRegulus(root)
-      learner = await currentLearnerId()
+      try {
+        learner = await mountRegulus(root)
+      } catch {
+        if (disposed) return
+        const retry = document.createElement('button')
+        retry.className = 'btn btn-secondary'
+        retry.textContent = '学习空间加载失败，点击重试'
+        retry.onclick = mount
+        root.replaceChildren(retry)
+      }
     }
     void mount()
-    timer = window.setInterval(() => {
+    const timer = window.setInterval(() => {
       void currentLearnerId().then((next) => {
-        if (next && learner && next !== learner) void mount()
-        if (next) learner = next
+        if (!disposed && next && learner && next !== learner) void mount()
       })
     }, 2000)
     return () => {
+      disposed = true
       window.clearInterval(timer)
       unmountRegulus()
-      restore()
       root.replaceChildren()
     }
   }, [])

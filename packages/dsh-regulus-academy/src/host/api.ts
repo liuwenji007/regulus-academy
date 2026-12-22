@@ -242,8 +242,16 @@ export async function handleApi(
     }
     if (route === '/api/domains/public' && method === 'GET') {
       const courses = loadCourses(deps.assetsDir)
+      // Built-ins are seeded per learner. Open the existing tree, preserving progress.
+      const existing = new Map(
+        academy
+          .listDomains(uid)
+          .filter((d) => d.source === 'skill_pack')
+          .map((d) => [d.slug, d.id]),
+      )
       return json({
         domains: courses.map((course) => ({
+          domainId: existing.get(course.slug),
           slug: course.slug,
           name: course.title,
           description: course.description,

@@ -101,7 +101,7 @@ export async function renderSettings(container: HTMLElement): Promise<void> {
     <section class="page page-settings">
       <header class="page-header page-header-compact">
         <h1 class="page-title">设置</h1>
-        <p class="page-sub">连接方式与进阶选项，日常学习请从「开始学习」进入即可。</p>
+        <p class="page-sub">${embedded ? '学习进度跟随 DSH 账号，课程和讲解使用当前选中的模型。' : '连接方式与进阶选项，日常学习请从「开始学习」进入即可。'}</p>
       </header>
 
       ${cloud ? cloudBanner(info) : ''}

@@ -1,9 +1,6 @@
 import {
-
   mountAppShell,
-  setBreadcrumb,
   unmountAppShell,
-  updateSidebar,
   navFromHash,
   resetSidebarAfterProfileChange,
 } from './components/layout'
@@ -44,11 +41,12 @@ let coachRouteRaf = 0
 let coachRouteId: string | null = null
 let assistantRouteRaf = 0
 let assistantRouteId: string | null = null
-let narrowObserver: ResizeObserver | null = null
+let embeddedEvents: AbortController | null = null
 
 function route(): void {
   if (!content) return
 
+  if (isEmbeddedApp() && content.parentElement) content.parentElement.scrollTop = 0
   const hash = currentHash().slice(1) || '/'
   if (!/^\/assistant(?:\/|$|\?)/.test(hash)) {
     cancelAssistantRender(content)
@@ -165,8 +163,6 @@ function route(): void {
   }
 
   renderHome(content)
-  void updateSidebar({ active: 'home' })
-  setBreadcrumb([{ label: '开始学习' }])
 }
 
 function applyDevProfileSeed(): void {
@@ -201,11 +197,12 @@ function applyDevGraphThemeSeed(): void {
   history.replaceState(null, '', next)
 }
 
-async function boot(app: HTMLElement): Promise<void> {
+async function boot(app: HTMLElement, signal?: AbortSignal): Promise<string> {
   applyDevProfileSeed()
   applyDevGraphThemeSeed()
   if (isEmbeddedApp()) {
     const current = await getCurrentLearner()
+    if (signal?.aborted) return ''
     setActiveProfile(current)
   } else {
     await ensureProfile()
@@ -231,38 +228,37 @@ async function boot(app: HTMLElement): Promise<void> {
       if (!link) return
       event.preventDefault()
       navigateHash(link.getAttribute('href') || '#/')
-    })
+    }, { signal })
   } else {
     window.addEventListener('hashchange', route)
   }
   route()
+  return getActiveProfile()?.id ?? ''
 }
 
-export async function mountRegulus(app: HTMLElement): Promise<void> {
+export async function mountRegulus(app: HTMLElement): Promise<string> {
   enableEmbeddedApp()
   app.classList.add('ra-embedded')
-  const syncNarrow = () => {
-    app.classList.toggle('ra-narrow', app.clientWidth > 0 && app.clientWidth <= 768)
-  }
-  syncNarrow()
-  narrowObserver?.disconnect()
-  narrowObserver = new ResizeObserver(syncNarrow)
-  narrowObserver.observe(app)
-  await boot(app)
+  embeddedEvents = new AbortController()
+  return boot(app, embeddedEvents.signal)
 }
 
 export function unmountRegulus(): void {
-  narrowObserver?.disconnect()
-  narrowObserver = null
+  embeddedEvents?.abort()
+  embeddedEvents = null
+  if (content) {
+    cancelAssistantRender(content)
+    cancelCoachRender(content)
+  }
   content = null
   resetSelectionBubble()
   unmountAppShell()
   resetEmbeddedApp()
 }
 
-if (document.querySelector('#app')) {
-  void boot(document.querySelector<HTMLDivElement>('#app')!)
-}
+// A DSH host can have its own #app. Only bootstrap the standalone entry point.
+const standalone = document.querySelector<HTMLElement>('#app[data-regulus-app]')
+if (standalone) void boot(standalone)
 
 onProfileChange(() => {
   if (!content) return
@@ -273,7 +269,7 @@ onProfileChange(() => {
   navigateHash('/', { reload: true })
 })
 
-document.addEventListener('click', (e) => {
+standalone?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('#switch-profile-btn')
   if (!btn) return
   e.preventDefault()

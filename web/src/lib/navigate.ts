@@ -19,6 +19,10 @@ export function navigateHash(hash: string, opts?: { reload?: boolean }): void {
 
 export function replaceCoachHashSession(sessionId: string): void {
   const next = `#/coach/${sessionId}`
+  replaceAppHash(next)
+}
+
+export function replaceAppHash(next: string): void {
   if (currentHash() === next) return
   if (isEmbeddedApp()) {
     setEmbeddedHash(next, false)

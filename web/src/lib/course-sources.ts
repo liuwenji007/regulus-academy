@@ -1,4 +1,4 @@
-import { currentHash } from './app-hash'
+import { currentHash, onEmbeddedHash } from './app-hash'
 import { addDomainSource, listDomainSources, type DomainSourceMeta } from './api'
 import { fetchCloudInfo, isCloudDeployment } from './cloud'
 import { setAsideOpen } from '../components/aside-panel'
@@ -44,7 +44,7 @@ export async function mountCourseSources(root: HTMLElement, domainId: string): P
   const page = root.querySelector<HTMLElement>('.page-tree')
   const actions = root.querySelector<HTMLElement>('.domain-actions')
   const meta = root.querySelector<HTMLElement>('.page-tree-meta')
-  const mainPanel = document.querySelector<HTMLElement>('.main-panel')
+  const mainPanel = root.closest<HTMLElement>('.main-panel')
   if (!page || !actions || !mainPanel) return
 
   const ac = new AbortController()
@@ -206,13 +206,11 @@ export async function mountCourseSources(root: HTMLElement, domainId: string): P
     { signal }
   )
 
-  window.addEventListener(
-    'hashchange',
-    () => {
-      if (!currentHash().includes(`/tree/${domainId}`)) teardown?.()
-    },
-    { signal }
-  )
+  const onRouteChange = () => {
+    if (!currentHash().includes(`/tree/${domainId}`)) teardown?.()
+  }
+  window.addEventListener('hashchange', onRouteChange, { signal })
+  signal.addEventListener('abort', onEmbeddedHash(onRouteChange), { once: true })
 
   teardown = () => {
     ac.abort()

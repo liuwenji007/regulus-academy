@@ -25,6 +25,7 @@ import {
   setBreadcrumb,
   updateSidebar,
 } from '../components/layout'
+import { embeddedCatalog, embeddedHome, loadEmbeddedHome } from '../components/embedded-home'
 import { isEmbeddedApp } from '../lib/app-hash'
 import { fetchCloudInfo, fetchCloudStats, fetchLLMQuota, isCloudDeployment, tryRecoverFromQuotaError } from '../lib/cloud'
 import { showRelatedBuildConfirm } from '../components/related-build-confirm'
@@ -68,7 +69,8 @@ export function renderHome(container: HTMLElement): void {
   void updateSidebar({ active: 'home' })
   setBreadcrumb([{ label: '开始学习' }])
 
-  container.innerHTML = `
+  const embedded = isEmbeddedApp()
+  container.innerHTML = embedded ? embeddedHome() : `
     <section class="page page-home">
       <div class="home-hero-row">
         <div class="page-hero">
@@ -76,18 +78,14 @@ export function renderHome(container: HTMLElement): void {
           <h1 class="page-title">你想学什么？</h1>
           <p class="page-sub">用一句话说出你的目标，我会帮你规划学习路径。</p>
         </div>
-        ${
-          isEmbeddedApp()
-            ? ''
-            : `<div class="home-agent-entry">
+        <div class="home-agent-entry">
           <button
             type="button"
             class="home-agent-link"
             id="home-coach-export-btn"
             title="下载 Coach Skill 包（lite，解压到 Agent skills 目录）"
           >Skill 下载</button>
-        </div>`
-        }
+        </div>
       </div>
 
       <div class="card card-elevated home-form-card">
@@ -129,7 +127,8 @@ export function renderHome(container: HTMLElement): void {
   })
 
   void loadPublicCatalog(publicEl, container)
-  void loadCloudChrome(container)
+  if (embedded) loadEmbeddedHome(container)
+  else void loadCloudChrome(container)
   syncHomeBuildOverlay(container)
 
   let submitting = false
@@ -257,7 +256,7 @@ async function loadPublicCatalog(el: HTMLElement, pageContainer: HTMLElement): P
       domains.length > PUBLIC_CATALOG_PREVIEW
         ? `<a href="#/catalog" class="section-more-link">查看全部内置课程 (${domains.length})</a>`
         : ''
-    el.innerHTML = `
+    el.innerHTML = isEmbeddedApp() ? embeddedCatalog(domains) : `
       <section class="home-public-section home-public-section--compact">
         <div class="section-head section-head--row">
           <div>
