@@ -1,3 +1,4 @@
+import { embeddedSignal } from './app-hash'
 import { buildDomain, ApiError, type PublicDomainEntry } from './api'
 import {
   applyServerBuildProgress,
@@ -89,6 +90,7 @@ export async function startPublicDomain(
   const { errEl, toastEl, pageContainer, input } = options
   if (input) input.value = name
   const page = pageContainer ?? btn.closest<HTMLElement>('.page')?.parentElement ?? undefined
+  const scope = embeddedSignal()
   const isRetry = Boolean(options.action)
   if (!isRetry && !tryStartDomainBuildJob(name)) {
     if (errEl) {
@@ -104,6 +106,7 @@ export async function startPublicDomain(
   if (page) await setPageBuildLoading(page, true, '任务已创建…')
   let handoffToTree = false
   try {
+    if (scope?.aborted) return
     const result = await buildDomain(name, {
       action: options.action,
       onJobAccepted: (jobId) => savePendingBuild({ jobId, topic: name }),
@@ -112,15 +115,18 @@ export async function startPublicDomain(
         if (page) void setPageBuildLoading(page, true, status.message || '正在创建课程…')
       },
     })
+    if (scope?.aborted) return
     clearPendingBuild()
     if (result.status === 'related' && result.existingDomain) {
       if (page) await setPageBuildLoading(page, false)
+      if (scope?.aborted) return
       const choice = await showRelatedBuildConfirm({
         message: result.message,
         relation: result.relation,
         existingDomain: result.existingDomain,
         newCourseName: result.intent?.displayName ?? name,
       })
+      if (scope?.aborted) return
       btn.disabled = false
       btn.replaceChildren(...prev)
       if (choice === 'merge') {
@@ -153,6 +159,7 @@ export async function startPublicDomain(
     )
     navigateToTree(result.tree.domainId, result, toastEl)
   } catch (e) {
+    if (scope?.aborted) return
     clearPendingBuild()
     if (await tryRecoverFromQuotaError(e)) {
       finishDomainBuildJobError('已取消或已配置 Key', refreshLLMStatusAfterBusy)

@@ -7,6 +7,7 @@ import {
 import {
   currentHash,
   enableEmbeddedApp,
+  embeddedSignal,
   isEmbeddedApp,
   onEmbeddedHash,
   resetEmbeddedApp,
@@ -20,7 +21,8 @@ import { setGraphCanvasTheme } from './lib/graph-canvas-theme'
 import { renderHome } from './pages/home'
 import { renderCatalog } from './pages/catalog'
 import { renderImport } from './pages/import'
-import { renderTree } from './pages/tree'
+import { resetDomainBuildJob } from './lib/domain-build-job'
+import { cancelTreeRender, renderTree } from './pages/tree'
 import { renderGraph } from './pages/graph'
 import { renderCourses } from './pages/courses'
 import { resetSelectionBubble } from './components/aside-selection'
@@ -35,16 +37,16 @@ import { fetchCloudInfo, isCloudDeployment } from './lib/cloud'
 import { mountCloudFooter } from './components/cloud-footer'
 
 let content: HTMLElement | null = null
-let treeRouteRaf = 0
-let treeRouteId: string | null = null
-let coachRouteRaf = 0
-let coachRouteId: string | null = null
-let assistantRouteRaf = 0
-let assistantRouteId: string | null = null
-let embeddedEvents: AbortController | null = null
+let routeFrame = 0
+
+function cancelPendingRoute(): void {
+  cancelAnimationFrame(routeFrame)
+  cancelTreeRender()
+}
 
 function route(): void {
   if (!content) return
+  cancelPendingRoute()
 
   if (isEmbeddedApp() && content.parentElement) content.parentElement.scrollTop = 0
   const hash = currentHash().slice(1) || '/'
@@ -60,36 +62,28 @@ function route(): void {
   const treeMatch = hashPath.match(/^\/tree\/([^/]+)$/)
   if (treeMatch) {
     const domainId = treeMatch[1]
-    treeRouteId = domainId
-    cancelAnimationFrame(treeRouteRaf)
-    treeRouteRaf = requestAnimationFrame(() => {
-      if (!content || treeRouteId !== domainId) return
+    routeFrame = requestAnimationFrame(() => {
+      if (!content) return
       void renderTree(content, domainId, nav)
     })
     return
   }
-  treeRouteId = null
 
   const coachMatch = hash.match(/^\/coach\/([^/]+)$/)
   if (coachMatch) {
     const sessionId = coachMatch[1]
-    coachRouteId = sessionId
-    cancelAnimationFrame(coachRouteRaf)
-    coachRouteRaf = requestAnimationFrame(() => {
-      if (!content || coachRouteId !== sessionId) return
+    routeFrame = requestAnimationFrame(() => {
+      if (!content) return
       void renderCoach(content, sessionId)
     })
     return
   }
-  coachRouteId = null
 
   const assistantMatch = hash.match(/^\/assistant(?:\/([^/?]+))?/)
   if (assistantMatch) {
     const sessionId = assistantMatch[1]
-    assistantRouteId = sessionId ?? '__entry__'
-    cancelAnimationFrame(assistantRouteRaf)
-    assistantRouteRaf = requestAnimationFrame(() => {
-      if (!content || assistantRouteId !== (sessionId ?? '__entry__')) return
+    routeFrame = requestAnimationFrame(() => {
+      if (!content) return
       if (sessionId) {
         void renderAssistant(content, sessionId)
       } else {
@@ -98,7 +92,6 @@ function route(): void {
     })
     return
   }
-  assistantRouteId = null
 
   if (hash === '/graph' || hash.startsWith('/graph?')) {
     void renderGraph(content)
@@ -239,13 +232,11 @@ async function boot(app: HTMLElement, signal?: AbortSignal): Promise<string> {
 export async function mountRegulus(app: HTMLElement): Promise<string> {
   enableEmbeddedApp()
   app.classList.add('ra-embedded')
-  embeddedEvents = new AbortController()
-  return boot(app, embeddedEvents.signal)
+  return boot(app, embeddedSignal())
 }
 
 export function unmountRegulus(): void {
-  embeddedEvents?.abort()
-  embeddedEvents = null
+  cancelPendingRoute()
   if (content) {
     cancelAssistantRender(content)
     cancelCoachRender(content)
@@ -254,6 +245,7 @@ export function unmountRegulus(): void {
   resetSelectionBubble()
   unmountAppShell()
   resetEmbeddedApp()
+  resetDomainBuildJob()
 }
 
 // A DSH host can have its own #app. Only bootstrap the standalone entry point.

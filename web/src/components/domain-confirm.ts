@@ -1,4 +1,5 @@
 import { deleteDomain, regenerateDomain, getUserProgress, ApiError, type BuildDomainResult } from '../lib/api'
+import { isEmbeddedApp } from '../lib/app-hash'
 import { mountOverlay } from '../lib/overlay-host'
 import { tryRecoverFromQuotaError } from '../lib/cloud'
 import { setAppBusy, clearAppBusyIf } from '../lib/app-busy'
@@ -14,10 +15,19 @@ export interface DomainConfirmOptions {
   domainId: string
   domainName: string
   action: DomainConfirmAction
+  source?: string
+}
+
+export function removalLabel(source?: string): string {
+  return removalCopy(source).title
+}
+
+function removalCopy(source?: string) {
+  return isEmbeddedApp() && source === 'skill_pack' ? COPY.reset : COPY.delete
 }
 
 const COPY: Record<
-  DomainConfirmAction,
+  DomainConfirmAction | 'reset',
   {
     title: string
     description: string
@@ -26,6 +36,13 @@ const COPY: Record<
     busyHint: string
   }
 > = {
+  reset: {
+    title: '重置学习进度',
+    description: '将清空这门内置课程的学习进度、对话、错题和知识缺口，无法恢复。课程内容、笔记和术语卡会保留。',
+    confirmLabel: '确认重置',
+    busyTitle: '正在重置学习进度',
+    busyHint: '请稍候…',
+  },
   delete: {
     title: '移除课程',
     description: '将永久删除该课程的知识树、学习进度和全部聊天记录，且无法恢复。',
@@ -45,7 +62,7 @@ const COPY: Record<
 
 export function showDomainConfirm(options: DomainConfirmOptions): Promise<DomainConfirmResult> {
   const { domainId, domainName, action } = options
-  const copy = COPY[action]
+  const copy = action === 'delete' ? removalCopy(options.source) : COPY[action]
 
   return new Promise((resolve) => {
     const overlay = document.createElement('div')

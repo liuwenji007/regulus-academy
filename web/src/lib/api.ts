@@ -1,5 +1,5 @@
 import { apiFetch } from './api-fetch'
-import { isEmbeddedApp } from './app-hash'
+import { embeddedSignal, isEmbeddedApp } from './app-hash'
 import { getActiveUserId } from './profile'
 
 function requestUserId(): string {
@@ -689,8 +689,11 @@ export async function pollDomainJob(
   timeoutMessage = '任务超时，请稍后刷新查看是否已完成'
 ): Promise<DomainBuildJobPoll> {
   const started = Date.now()
+  const scope = embeddedSignal()
   for (;;) {
+    scope?.throwIfAborted()
     const status = await getDomainBuildJobStatus(jobId)
+    scope?.throwIfAborted()
     onUpdate?.(status)
     if (status.status === 'done' || status.status === 'failed') {
       return status
@@ -730,7 +733,9 @@ export async function buildDomain(
     onJobAccepted?: (jobId: string) => void
   }
 ): Promise<BuildDomainResult> {
+  const scope = embeddedSignal()
   const { jobId } = await submitDomainBuildJob(name, options)
+  scope?.throwIfAborted()
   options?.onJobAccepted?.(jobId)
   return pollDomainBuildJob(jobId, options?.onProgress)
 }
@@ -797,7 +802,9 @@ export async function buildDomainFromSource(
     onJobAccepted?: (jobId: string) => void
   }
 ): Promise<BuildDomainResult> {
+  const scope = embeddedSignal()
   const { jobId } = await submitDomainBuildFromSource(input, options)
+  scope?.throwIfAborted()
   options?.onJobAccepted?.(jobId)
   return pollDomainBuildJob(jobId, options?.onProgress)
 }
@@ -830,6 +837,7 @@ export async function extendDomain(
     onJobAccepted?: (jobId: string) => void
   }
 ): Promise<ExtendDomainResult> {
+  const scope = embeddedSignal()
   const data = await request<{ status?: string; jobId?: string }>(
     `/api/domain/${encodeURIComponent(domainId)}/extend`,
     {
@@ -843,6 +851,7 @@ export async function extendDomain(
   if (data.status !== 'accepted' || !data.jobId) {
     throw new ApiError('扩展任务创建失败')
   }
+  scope?.throwIfAborted()
   options?.onJobAccepted?.(data.jobId)
   const status = await pollDomainJob(
     data.jobId,
@@ -858,8 +867,9 @@ export async function extendDomain(
   return status.result as unknown as ExtendDomainResult
 }
 
-export async function getDomainTree(domainId: string): Promise<KnowledgeTree> {
-  return request<KnowledgeTree>(`/api/domain/${domainId}/tree`)
+export async function getDomainTree(domainId: string, nodeKey?: string): Promise<KnowledgeTree> {
+  const query = nodeKey && isEmbeddedApp() ? `?node=${encodeURIComponent(nodeKey)}` : ''
+  return request<KnowledgeTree>(`/api/domain/${domainId}/tree${query}`)
 }
 
 export async function getCourseLinks(domainId: string): Promise<CourseLinks> {

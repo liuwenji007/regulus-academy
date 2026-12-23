@@ -39,8 +39,12 @@ export function ProductPage() {
       }
     }
     void mount()
+    let checking = false
     const timer = window.setInterval(() => {
+      if (checking || !learner) return
+      checking = true
       void currentLearnerId().then((next) => {
+        checking = false
         if (!disposed && next && learner && next !== learner) void mount()
       })
     }, 2000)

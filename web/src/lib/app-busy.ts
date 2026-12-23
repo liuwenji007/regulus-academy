@@ -1,3 +1,4 @@
+import { embeddedSignal } from './app-hash'
 import { LOADING_FADE_MS } from './loading-transition'
 
 /** 长耗时建课/生成期间，避免侧边栏与次要接口误报连接失败 */
@@ -44,7 +45,9 @@ export function clearAppBusyIfAfter(
   onReleased?: () => void,
   delayMs = LOADING_FADE_MS + 80
 ): void {
+  const scope = embeddedSignal()
   window.setTimeout(() => {
+    if (scope?.aborted) return
     if (clearAppBusyIf(why)) onReleased?.()
   }, delayMs)
 }

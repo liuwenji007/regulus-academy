@@ -90,9 +90,8 @@ export function watchAccount(
   const abort = new AbortController()
   void (async () => {
     try {
-      const watch = account.watch
-      if (!watch) return
-      for await (const update of watch(abort.signal, true)) {
+      if (!account.watch) return
+      for await (const update of account.watch(abort.signal, true)) {
         if (abort.signal.aborted) return
         if (update.type === 'credentials-changed') noteCredentialGeneration()
         onChange(update)

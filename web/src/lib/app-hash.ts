@@ -1,18 +1,25 @@
-let embedded = false
+let scope: AbortController | undefined
+
 let hash = '#/'
 const listeners = new Set<() => void>()
 
+/** Captured by work that may outlive a DSH account switch or panel close. */
+export function embeddedSignal(): AbortSignal | undefined {
+  return scope?.signal
+}
+
 export function enableEmbeddedApp(): void {
-  embedded = true
+  scope?.abort()
+  scope = new AbortController()
   hash = '#/'
 }
 
 export function isEmbeddedApp(): boolean {
-  return embedded
+  return !!scope
 }
 
 export function currentHash(): string {
-  return embedded ? hash : location.hash
+  return scope ? hash : location.hash
 }
 
 export function setEmbeddedHash(next: string, notify: boolean): void {
@@ -30,5 +37,6 @@ export function onEmbeddedHash(listener: () => void): () => void {
 export function resetEmbeddedApp(): void {
   listeners.clear()
   hash = '#/'
-  embedded = false
+  scope?.abort()
+  scope = undefined
 }

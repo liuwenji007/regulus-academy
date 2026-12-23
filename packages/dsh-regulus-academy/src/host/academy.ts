@@ -227,6 +227,47 @@ export class Academy {
     return row ? domainFrom(row) : undefined
   }
 
+  removeCourse(userId: string, domain: DomainRow): void {
+    const params = [userId, domain.id]
+    const reset = domain.source === 'skill_pack'
+    this.db.sql.exec('BEGIN')
+    try {
+      this.db.run(
+        'DELETE FROM session_messages WHERE session_id IN (SELECT id FROM sessions WHERE user_id = ? AND domain_id = ?)',
+        params,
+      )
+      const tables = [
+        'sessions',
+        'user_progress',
+        'mistakes',
+        'aside_messages',
+        'user_domain_access',
+        'knowledge_gaps',
+      ]
+      if (!reset) {
+        tables.push(
+          'node_notes',
+          'term_cards',
+          'domain_sources',
+          'user_domain_profiles',
+          'domain_build_jobs',
+        )
+        this.db.run(
+          "UPDATE knowledge_gaps SET matched_domain_id = '', matched_node_key = '' WHERE user_id = ? AND matched_domain_id = ?",
+          params,
+        )
+      }
+      for (const table of tables) {
+        this.db.run(`DELETE FROM ${table} WHERE user_id = ? AND domain_id = ?`, params)
+      }
+      if (!reset) this.deleteDomain(userId, domain.id)
+      this.db.sql.exec('COMMIT')
+    } catch (error) {
+      this.db.sql.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   deleteDomain(userId: string, id: string): void {
     this.db.run('DELETE FROM domains WHERE user_id = ? AND id = ?', [userId, id])
   }

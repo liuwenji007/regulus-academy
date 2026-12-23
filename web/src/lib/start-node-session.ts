@@ -1,3 +1,4 @@
+import { embeddedSignal } from './app-hash'
 import { getActiveSession, startSession, ApiError } from './api'
 import { clearAppBusyIf, setAppBusy } from './app-busy'
 import { navigateToCoach } from './navigate'
@@ -35,6 +36,7 @@ export async function startNodeSession(opts: {
   onError: (message: string) => void
 }): Promise<void> {
   const { domainId, nodeKey, layer, nodeTitle, pageEl, onError } = opts
+  const scope = embeddedSignal()
   const handoffKey = `${domainId}:${nodeKey}`
   if (handoffInFlight === handoffKey) return
   handoffInFlight = handoffKey
@@ -48,6 +50,7 @@ export async function startNodeSession(opts: {
   let handedOff = false
   try {
     const active = await getActiveSession(domainId, nodeKey)
+    if (scope?.aborted) return
     if (active.sessionId) {
       setNodeSessionOverlay(pageEl ?? null, true, {
         nodeTitle,
@@ -63,6 +66,7 @@ export async function startNodeSession(opts: {
       hint: '首次约需 30–60 秒，请勿关闭或刷新页面',
     })
     const res = await startSession(domainId, nodeKey, layer)
+    if (scope?.aborted) return
     setNodeSessionOverlay(pageEl ?? null, true, {
       nodeTitle,
       message: '讲解已就绪，正在进入对话…',
@@ -71,9 +75,9 @@ export async function startNodeSession(opts: {
     navigateToCoach(res.sessionId)
     handedOff = true
   } catch (e) {
-    onError(e instanceof ApiError ? e.message : '启动会话失败')
+    if (!scope?.aborted) onError(e instanceof ApiError ? e.message : '启动会话失败')
   } finally {
-    if (!handedOff) {
+    if (!scope?.aborted && !handedOff) {
       setNodeSessionOverlay(pageEl ?? null, false)
       clearAppBusyIf('session')
     }

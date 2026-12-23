@@ -1,3 +1,5 @@
+import { embeddedSignal } from './app-hash'
+import { getActiveUserId } from './profile'
 import {
   getDomainBuildJobStatus,
   parseBuildDomainPollResult,
@@ -27,6 +29,10 @@ export interface DomainBuildJob {
 
 const PENDING_BUILD_KEY = 'regulus:pendingDomainBuild'
 
+function pendingBuildKey(): string {
+  return embeddedSignal() ? PENDING_BUILD_KEY + ':' + getActiveUserId() : PENDING_BUILD_KEY
+}
+
 export interface PendingDomainJob {
   jobId: string
   topic: string
@@ -37,6 +43,12 @@ export interface PendingDomainJob {
 let job: DomainBuildJob | null = null
 let resumePromise: Promise<void> | null = null
 const listeners = new Set<() => void>()
+
+export function resetDomainBuildJob(): void {
+  job = null
+  resumePromise = null
+  setAppBusy(false)
+}
 
 function emit(): void {
   for (const fn of listeners) fn()
@@ -70,22 +82,23 @@ export function isDomainBuildRunning(): boolean {
 }
 
 export function savePendingBuild(pending: PendingDomainJob): void {
-  sessionStorage.setItem(PENDING_BUILD_KEY, JSON.stringify(pending))
+  sessionStorage.setItem(pendingBuildKey(), JSON.stringify(pending))
 }
 
 export function clearPendingBuild(): void {
-  sessionStorage.removeItem(PENDING_BUILD_KEY)
+  sessionStorage.removeItem(pendingBuildKey())
 }
 
 function loadPendingBuild(): PendingDomainJob | null {
-  const raw = sessionStorage.getItem(PENDING_BUILD_KEY)
+  const raw = sessionStorage.getItem(pendingBuildKey())
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as PendingDomainJob
     if (parsed.jobId && parsed.topic) return parsed
   } catch {
-    /* ignore */
+    /* Discard invalid persisted tasks. */
   }
+  clearPendingBuild()
   return null
 }
 
@@ -221,18 +234,13 @@ async function pollPendingBuild(
 /** 刷新页面后恢复未完成的建课轮询 */
 export function resumePendingDomainBuildJob(opts?: { onReleased?: () => void }): Promise<void> {
   if (resumePromise) return resumePromise
+  const pending = loadPendingBuild()
+  if (!pending || isDomainBuildRunning()) return Promise.resolve()
+  const scope = embeddedSignal()
   resumePromise = (async () => {
-    const pending = loadPendingBuild()
-    if (!pending) return
-
-    // 内存里已有另一主题的建课：session pending 已过时，清掉避免每次刷新重试
-    if (isDomainBuildRunning() && job?.topic !== pending.topic) {
-      clearPendingBuild()
-      return
-    }
-
     try {
       const status = await getDomainBuildJobStatus(pending.jobId)
+      if (scope?.aborted) return
       const pendingKind = pending.kind ?? 'build'
       const startOpts =
         pendingKind === 'extend' && pending.domainId
@@ -286,6 +294,7 @@ export function resumePendingDomainBuildJob(opts?: { onReleased?: () => void }):
       applyServerBuildProgress(status)
       if (pendingKind === 'extend') {
         const final = await pollDomainJob(pending.jobId, (s) => applyServerBuildProgress(s))
+        if (scope?.aborted) return
         clearPendingBuild()
         if (final.status === 'done' && final.result) {
           finishFromExtendResult(final.result as { tree?: KnowledgeTree; message?: string })
@@ -299,17 +308,19 @@ export function resumePendingDomainBuildJob(opts?: { onReleased?: () => void }):
         return
       }
       const result = await pollPendingBuild(pending)
+      if (scope?.aborted) return
       clearPendingBuild()
       finishFromBuildResult(result)
       opts?.onReleased?.()
     } catch (e) {
+      if (scope?.aborted) return
       clearPendingBuild()
       const msg = e instanceof Error ? e.message : '建课失败，请稍后重试'
       if (job) {
         finishDomainBuildJobError(msg, opts?.onReleased)
       }
     } finally {
-      resumePromise = null
+      if (!scope?.aborted) resumePromise = null
     }
   })()
   return resumePromise

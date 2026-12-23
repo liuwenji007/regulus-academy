@@ -46,6 +46,7 @@ function notificationCopy(kind: DomainBuildJobKind): {
 const AUTO_DISMISS_MS = 8000
 let host: HTMLElement | null = null
 let dismissTimer = 0
+let unsubscribe: (() => void) | undefined
 
 function escapeHtml(s: string): string {
   const d = document.createElement('div')
@@ -141,6 +142,9 @@ function renderNotification(): void {
 
 /** 挂载右上角建课进度通知（全局，跨页面） */
 export function resetBuildNotification(): void {
+  clearDismissTimer()
+  unsubscribe?.()
+  unsubscribe = undefined
   host?.remove()
   host = null
 }
@@ -153,6 +157,6 @@ export function mountBuildNotification(root: HTMLElement): void {
   host.className = 'build-job-notification-host'
   host.hidden = true
   root.appendChild(host)
-  onDomainBuildJobChange(renderNotification)
+  unsubscribe = onDomainBuildJobChange(renderNotification)
   renderNotification()
 }

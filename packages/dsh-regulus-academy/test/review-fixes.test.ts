@@ -1,7 +1,7 @@
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Academy } from '../src/host/academy.ts'
 import {
   bindCurrentLearner,
@@ -9,6 +9,7 @@ import {
   resolveLearner,
 } from '../src/host/account-watch.ts'
 import { handleApi } from '../src/host/api.ts'
+import { loadCourses } from '../src/host/course.ts'
 import { AcademyDb } from '../src/host/db.ts'
 import { IdentityStore } from '../src/host/identity.ts'
 import { loadTriggers } from '../src/host/triggers.ts'
@@ -262,4 +263,60 @@ describe('bindCurrentLearner', () => {
     expect(identity.learnerId()).toBe('dsh-account-acct-9')
     expect(identity.listening()).toBe(true)
   })
+})
+
+describe('DSH course lifecycle', () => {
+  it('does not seed courses during learner polling or course listing after binding', async () => {
+    const { academy, deps } = setup()
+    academy.ensureUser('owner', 'test')
+    const seed = vi.spyOn(academy, 'seedBuiltins')
+    for (const path of ['/api/users/current', '/api/users/current', '/api/domains']) {
+      const response = await handleApi(
+        { ...deps, defaultUserId: () => 'owner' },
+        new Request(`http://local${path}`),
+        path,
+        'GET',
+      )
+      expect(response.status).toBe(200)
+    }
+    expect(seed).not.toHaveBeenCalled()
+  })
+
+  it.each(['skill_pack', 'generated'])(
+    'clears linked records for %s with the right retention',
+    async (source) => {
+      const { academy, deps } = setup()
+      const uid = academy.createUser('test').id
+      const domain =
+        source === 'skill_pack'
+          ? academy.listDomains(uid)[0]
+          : academy.insertCourse(uid, { ...loadCourses(assets)[0], slug: 'custom' }, source)
+      const key = Object.keys(domain.nodes)[0]
+      const session = academy.createSession(uid, domain, key)
+      academy.addMessage(session.id, 'user', 'test')
+      academy.upsertProgress(uid, domain.id, key, 'entry', 'completed')
+      academy.saveNote(uid, domain.id, key, 'my note')
+      const path = `/api/domain/${domain.id}`
+      const response = await handleApi(
+        { ...deps, defaultUserId: () => uid },
+        new Request(`http://local${path}`, {
+          method: 'DELETE',
+          body: JSON.stringify({ confirmName: domain.name }),
+        }),
+        path,
+        'DELETE',
+      )
+      expect(response.status).toBe(200)
+      expect(academy.getSession(session.id)).toBeUndefined()
+      expect(academy.messages(session.id)).toEqual([])
+      expect(academy.progress(uid, domain.id)).toEqual([])
+      if (source === 'skill_pack') {
+        expect(academy.getDomain(uid, domain.id)?.tree).toEqual(domain.tree)
+        expect(academy.notes(uid, domain.id)[0]?.contentMd).toBe('my note')
+      } else {
+        expect(academy.getDomain(uid, domain.id)).toBeUndefined()
+        expect(academy.notes(uid, domain.id)).toEqual([])
+      }
+    },
+  )
 })

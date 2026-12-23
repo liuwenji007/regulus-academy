@@ -28,10 +28,15 @@ export function embeddedHome(): string {
   </section>`
 }
 
+function treeLink(domainId: string, nodeKey?: string): string {
+  const node = nodeKey ? `?node=${encodeURIComponent(nodeKey)}` : ''
+  return `#/tree/${encodeURIComponent(domainId)}${node}`
+}
+
 function recommendation(r: ShortcutRecommendation): string {
   const chat = r.source === 'chat'
   const href = chat ? `#/assistant?topic=${encodeURIComponent(r.domainName)}`
-    : r.canResume && r.sessionId ? `#/coach/${encodeURIComponent(r.sessionId)}` : `#/tree/${encodeURIComponent(r.domainId)}`
+    : r.canResume && r.sessionId ? `#/coach/${encodeURIComponent(r.sessionId)}` : treeLink(r.domainId, r.nodeKey)
   const label = chat ? '来自对话' : r.source === 'gap' ? '知识缺口' : '今日推荐'
   const meta = r.title || r.reason || r.nodeTitle || (r.nodeTotal ? `已学 ${r.completed} / ${r.nodeTotal} 节` : '')
   return shortcut(href, label, r.domainName, meta + (r.minutes ? ` · ${r.minutes} 分钟` : ''))
@@ -52,7 +57,7 @@ export function loadEmbeddedHome(container: HTMLElement): void {
   void getLearningShortcuts().then(({ lastLesson: last, recommendations }) => {
     const resume = last?.canResume && last.sessionId
     const rows = last ? [shortcut(
-      resume ? `#/coach/${encodeURIComponent(last.sessionId)}` : `#/tree/${encodeURIComponent(last.domainId)}`,
+      resume ? `#/coach/${encodeURIComponent(last.sessionId)}` : treeLink(last.domainId, last.nodeKey),
       resume ? '继续学习' : '上次学习', last.domainName, last.nodeTitle || ''
     )] : []
     for (const rec of recommendations) {

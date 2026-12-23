@@ -26,7 +26,7 @@ import {
   updateSidebar,
 } from '../components/layout'
 import { embeddedCatalog, embeddedHome, loadEmbeddedHome } from '../components/embedded-home'
-import { isEmbeddedApp } from '../lib/app-hash'
+import { embeddedSignal, isEmbeddedApp } from '../lib/app-hash'
 import { fetchCloudInfo, fetchCloudStats, fetchLLMQuota, isCloudDeployment, tryRecoverFromQuotaError } from '../lib/cloud'
 import { showRelatedBuildConfirm } from '../components/related-build-confirm'
 
@@ -143,6 +143,7 @@ export function renderHome(container: HTMLElement): void {
       errEl.innerHTML = '<div class="alert alert-error">请输入想学的领域</div>'
       return
     }
+    const scope = embeddedSignal()
     const isRetry = Boolean(opts?.action)
     if (!isRetry) {
       if (!tryStartDomainBuildJob(name)) {
@@ -158,6 +159,7 @@ export function renderHome(container: HTMLElement): void {
     await setHomeBuildLoading(container, true, '任务已创建…')
     let handoffToTree = false
     try {
+      if (scope?.aborted) return
       const result = await buildDomain(name, {
         action: opts?.action,
         onJobAccepted: (jobId) => savePendingBuild({ jobId, topic: name }),
@@ -166,15 +168,18 @@ export function renderHome(container: HTMLElement): void {
           void setHomeBuildLoading(container, true, status.message || '正在创建课程…')
         },
       })
+      if (scope?.aborted) return
       clearPendingBuild()
       if (result.status === 'related' && result.existingDomain) {
         await setHomeBuildLoading(container, false)
+        if (scope?.aborted) return
         const choice = await showRelatedBuildConfirm({
           message: result.message,
           relation: result.relation,
           existingDomain: result.existingDomain,
           newCourseName: result.intent?.displayName ?? name,
         })
+        if (scope?.aborted) return
         submitting = false
         btn.disabled = false
         btn.textContent = '开始学习'
@@ -207,6 +212,7 @@ export function renderHome(container: HTMLElement): void {
       )
       navigateToTree(result.tree.domainId, result, toastEl)
     } catch (e) {
+      if (scope?.aborted) return
       clearPendingBuild()
       if (await tryRecoverFromQuotaError(e)) {
         finishDomainBuildJobError('已取消或已配置 Key', refreshLLMStatusAfterBusy)

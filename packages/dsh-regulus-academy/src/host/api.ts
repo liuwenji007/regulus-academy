@@ -36,7 +36,7 @@ function error(message: string, status = 400): Response {
 function userId(request: Request, deps?: ApiDeps): string {
   const fallback = deps?.defaultUserId?.().trim() ?? ''
   if (fallback) {
-    deps?.academy.ensureUser(fallback, '本地学习者')
+    if (!deps?.academy.getUser(fallback)) deps?.academy.ensureUser(fallback, '本地学习者')
     return fallback
   }
   return request.headers.get('x-user-id')?.trim() ?? ''
@@ -235,7 +235,7 @@ export async function handleApi(
       return json(publicUser(migrateProfile(academy, uid)))
     }
     if (route === '/api/domains' && method === 'GET') {
-      if (uid) academy.seedBuiltins(uid)
+      if (uid && !deps.defaultUserId) academy.seedBuiltins(uid)
       return json({
         domains: academy.listDomains(uid).map((domain) => domainSummary(academy, uid, domain)),
       })
@@ -279,7 +279,8 @@ export async function handleApi(
     if (tree && method === 'GET') {
       const domain = academy.getDomain(uid, decodeURIComponent(tree[1]))
       if (!domain) return error('课程不存在', 404)
-      academy.touchAccess(uid, domain.id, '')
+      const node = url.searchParams.get('node') ?? ''
+      academy.touchAccess(uid, domain.id, Object.hasOwn(domain.nodes, node) ? node : '')
       return json(domain.tree)
     }
     const notes = route.match(/^\/api\/domain\/([^/]+)\/notes$/)
@@ -320,9 +321,9 @@ export async function handleApi(
       if (!domain) return error('课程不存在', 404)
       const body = (await request.json()) as { confirmName?: string }
       if (String(body.confirmName ?? '').trim() !== domain.name) {
-        return error('输入的课程名不匹配，请完整输入要移除的课程名')
+        return error('输入的课程名不匹配，请完整输入课程名')
       }
-      academy.deleteDomain(uid, domain.id)
+      academy.removeCourse(uid, domain)
       return json({ status: 'ok' })
     }
     if (route === '/api/user/progress') {
