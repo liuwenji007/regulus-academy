@@ -1,4 +1,4 @@
-import { currentHash } from '../lib/app-hash'
+import { currentHash, embeddedSignal, isEmbeddedApp } from '../lib/app-hash'
 import {
   getDomainTree,
   getUserProgress,
@@ -21,7 +21,7 @@ import { renderMarkdown } from '../lib/markdown'
 import { normalizeKnowledgeTree, nodeTitleMap } from '../lib/tree-normalize'
 import { startNodeSession } from '../lib/start-node-session'
 import { setBreadcrumb, updateSidebar, refreshLLMStatusAfterBusy } from '../components/layout'
-import { showDomainConfirm } from '../components/domain-confirm'
+import { removalLabel, showDomainConfirm } from '../components/domain-confirm'
 import { mountDomainFieldSelect } from '../components/domain-field'
 import { showExtendConfirm } from '../components/extend-confirm'
 import { consumeAutoAuditHint } from '../lib/auto-audit-hint'
@@ -48,6 +48,10 @@ const TREE_FOCUS_PREFIX = 'regulus:treeFocus:'
 
 let treeRenderGen = 0
 
+export function cancelTreeRender(): void {
+  treeRenderGen++
+}
+
 function isRetryableLoadError(e: unknown): boolean {
   if (e instanceof ApiError) {
     const m = e.message
@@ -72,10 +76,10 @@ async function loadTreeResilient(
   const waits = [0, 400, 900, 1600, 2500]
   let lastErr: unknown
   for (const ms of waits) {
-    if (isStale()) throw new DOMException('stale', 'AbortError')
     if (ms > 0) await new Promise((r) => setTimeout(r, ms))
+    if (isStale()) throw new DOMException('stale', 'AbortError')
     try {
-      return await getDomainTree(domainId)
+      return await getDomainTree(domainId, readDeepLinkNodeKey())
     } catch (e) {
       lastErr = e
       if (!isRetryableLoadError(e)) throw e
@@ -135,6 +139,7 @@ export async function renderTree(
   domainId: string,
   _nav: NavKey = 'tree'
 ): Promise<void> {
+  const scope = embeddedSignal()
   const gen = ++treeRenderGen
   const stale = () => gen !== treeRenderGen
 
@@ -217,11 +222,13 @@ export async function renderTree(
     const pct = total > 0 ? Math.round((completed / total) * 100) : 0
     const extendEligible = extendElig?.eligible === true
 
+    let nextNode: { key: string; layer: string } | undefined
     let nextHint = ''
     outer: for (const layer of tree.layers) {
       for (const node of layer.nodes) {
         const st = progressMap.get(node.key)
         if (!st || st.status !== 'completed') {
+          nextNode = { key: node.key, layer: layer.key }
           nextHint = node.title
           break outer
         }
@@ -258,6 +265,7 @@ export async function renderTree(
 
     const loadingEl = container.querySelector<HTMLElement>('.page-loading')
     if (loadingEl) await fadeOutAndRemove(loadingEl)
+    if (stale()) return
 
     container.innerHTML = `
       <section class="page page-tree">
@@ -275,7 +283,12 @@ export async function renderTree(
                 </p>
               </div>
             </div>
-            <div class="domain-actions">
+            ${isEmbeddedApp() ? `
+              <div class="ra-course-tools">
+                ${nextNode ? `<button type="button" class="btn btn-primary" id="ra-next">${completed || progressMap.get(nextNode.key)?.status === 'in_progress' ? '继续学习' : '开始学习'} →</button>` : ''}
+                <button type="button" class="btn btn-ghost" id="ra-manage" aria-controls="ra-course-actions" aria-expanded="false">课程管理</button>
+              </div>` : ''}
+            <div class="domain-actions" ${isEmbeddedApp() ? 'id="ra-course-actions" hidden' : ''}>
               <label class="domain-field">
                 <span>领域</span>
                 <select class="domain-field-select" id="domain-field-select" aria-label="所属领域"></select>
@@ -285,7 +298,7 @@ export async function renderTree(
               ${canExport ? '<button type="button" class="btn btn-ghost btn-sm" id="domain-export-btn">导出 Domain 包</button>' : ''}
               <button type="button" class="btn btn-ghost btn-sm" id="domain-vault-btn" title="导出学习笔记，兼容 Obsidian">导出学习笔记</button>
               <button type="button" class="btn btn-ghost btn-sm" id="domain-regenerate-btn" title="按当前学习画像重新生成课程">重新生成</button>
-              <button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="domain-delete-btn">移除课程</button>
+              <button type="button" class="btn btn-ghost btn-sm btn-danger-text" id="domain-delete-btn">${removalLabel(domainMeta?.source)}</button>
             </div>
           </div>
         </header>
@@ -378,8 +391,9 @@ export async function renderTree(
             domainId,
             domainName: tree.domainName,
             action,
+            source: domainMeta?.source,
           })
-          if (!outcome.ok) return
+          if (stale() || !outcome.ok) return
           if (outcome.action === 'delete') {
             await handleDomainDelete(domainId)
             return
@@ -398,6 +412,7 @@ export async function renderTree(
         errEl.innerHTML = ''
         try {
           const { report, auditJobId } = await handleDomainAudit(domainId, tree.domainName)
+          if (stale()) return
           showCourseAuditReport({
             report,
             auditJobId,
@@ -411,7 +426,7 @@ export async function renderTree(
                     jobId,
                     (msg) => {
                       toastEl.innerHTML = `<div class="alert alert-success">${escapeHtml(msg ?? '优化已应用')}</div>`
-                      void renderTree(container, domainId, _nav)
+                      if (!stale()) void renderTree(container, domainId, _nav)
                     }
                   )
                 } catch (e) {
@@ -455,15 +470,17 @@ export async function renderTree(
             outcome.goal || undefined,
             (status) => applyServerBuildProgress(status)
           )
+          if (scope?.aborted) return
           clearPendingBuild()
           finishDomainBuildJobSuccess({
             domainId,
             message: result.message ?? `已追加 ${result.addedNodeKeys?.length ?? 0} 个进阶节点`,
           })
           setTimeout(() => {
-            void renderTree(container, domainId, _nav)
+            if (!stale()) void renderTree(container, domainId, _nav)
           }, 400)
         } catch (e) {
+          if (scope?.aborted) return
           clearPendingBuild()
           if (await tryRecoverFromQuotaError(e)) {
             finishDomainBuildJobError('已取消或已配置 Key')
@@ -515,6 +532,18 @@ export async function renderTree(
         }
       })()
     })
+
+    container.querySelector('#ra-next')?.addEventListener('click', () => {
+      if (nextNode) openNode(nextNode.key, nextNode.layer)
+    })
+    const manage = container.querySelector('#ra-manage')
+    const actions = container.querySelector<HTMLElement>('#ra-course-actions')
+    if (manage && actions) {
+      manage.addEventListener('click', () => {
+        actions.hidden = !actions.hidden
+        manage.setAttribute('aria-expanded', String(!actions.hidden))
+      })
+    }
 
     bindNodeList(container, (nodeKey, layer) => void openNode(nodeKey, layer))
     bindNodeAssetPanels(container, assets, (_nodeKey, note, concepts) => {

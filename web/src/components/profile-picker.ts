@@ -1,4 +1,5 @@
 import { listUsers, createUser, deleteUser, type UserProfile, ApiError } from '../lib/api'
+import { mountOverlay } from '../lib/overlay-host'
 import { fetchCloudInfo, isCloudDeployment } from '../lib/cloud'
 import { mergeProfileLists } from '../lib/known-profiles'
 import { getActiveProfile, setActiveProfile, clearActiveProfile } from '../lib/profile'
@@ -104,7 +105,7 @@ export function showProfilePicker(options: ProfilePickerOptions = {}): Promise<U
           </div>
         </div>
       `
-      document.body.appendChild(confirmOverlay)
+      mountOverlay(confirmOverlay)
 
       const deleteErrEl = confirmOverlay.querySelector<HTMLDivElement>('#delete-error')!
       const confirmInput = confirmOverlay.querySelector<HTMLInputElement>('#delete-confirm-name')!
@@ -246,7 +247,7 @@ export function showProfilePicker(options: ProfilePickerOptions = {}): Promise<U
       }
     })
 
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
     nameInput.focus()
   })
 }

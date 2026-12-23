@@ -14,6 +14,12 @@ const sources = new Map<string, HTMLImageElement>()
 const tinted = new Map<string, HTMLCanvasElement>()
 let preload: Promise<void> | null = null
 
+let embeddedBrushes: Record<string, string> = {}
+
+export function setBrushAssets(assets: Record<string, string>): void {
+  embeddedBrushes = assets
+}
+
 export function preloadBrushes(): Promise<void> {
   if (!preload) {
     const keys = [...new Set(Object.values(BRUSH_KEYS).flat())]
@@ -21,7 +27,7 @@ export function preloadBrushes(): Promise<void> {
       keys.map(async (key) => {
         const img = new Image()
         img.decoding = 'async'
-        img.src = `/graph/${key}.png`
+        img.src = embeddedBrushes[key] ?? `/graph/${key}.png`
         await img.decode()
         sources.set(key, img)
       })

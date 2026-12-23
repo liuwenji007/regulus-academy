@@ -1,3 +1,5 @@
+import { mountOverlay } from '../lib/overlay-host'
+
 export type ExtendConfirmResult = { ok: false } | { ok: true; goal: string }
 
 export interface ExtendConfirmOptions {
@@ -40,7 +42,7 @@ export function showExtendConfirm(options: ExtendConfirmOptions): Promise<Extend
         </div>
       </div>
     `
-    document.body.appendChild(overlay)
+    mountOverlay(overlay)
 
     const goalInput = overlay.querySelector<HTMLInputElement>('#extend-goal-input')!
     const cancelBtn = overlay.querySelector<HTMLButtonElement>('#extend-cancel-btn')!

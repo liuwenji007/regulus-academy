@@ -412,7 +412,11 @@ export class Coach {
       next.content = `${feedback}\n\n${next.content}`
       return next
     } catch {
-      return this.completeNode(session, priorFeedback)
+      return this.finish(
+        session,
+        `${priorFeedback}\n\n掌握度检测没有完成，先继续练习。`,
+        session.phase === 'completed' ? 'review' : session.phase,
+      )
     }
   }
 

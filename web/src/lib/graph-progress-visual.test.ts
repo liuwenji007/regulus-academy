@@ -85,8 +85,7 @@ describe('pathSegmentOpacity', () => {
 })
 
 describe('PENDING_NODE_OPACITY', () => {
-  it('is dimmed but visible', () => {
-    expect(PENDING_NODE_OPACITY).toBeGreaterThan(0.25)
-    expect(PENDING_NODE_OPACITY).toBeLessThan(0.45)
+  it('preserves the 62% opacity of unlit nodes', () => {
+    expect(PENDING_NODE_OPACITY).toBeCloseTo(0.62)
   })
 })

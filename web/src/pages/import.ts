@@ -1,3 +1,4 @@
+import { embeddedSignal } from '../lib/app-hash'
 import { buildDomainFromSource, ApiError } from '../lib/api'
 import { tryRecoverFromQuotaError } from '../lib/cloud'
 import {
@@ -139,6 +140,7 @@ export function renderImport(container: HTMLElement): void {
       return
     }
 
+    const scope = embeddedSignal()
     const topic = nameInput.value.trim() || file?.name || url || '导入课程'
     if (!tryStartDomainBuildJob(topic)) {
       errEl.innerHTML = '<div class="alert alert-error">已有建课任务进行中，请稍候</div>'
@@ -150,6 +152,7 @@ export function renderImport(container: HTMLElement): void {
     await setHomeBuildLoading(container, true, '正在提交导入任务…')
 
     try {
+      if (scope?.aborted) return
       const result = await buildDomainFromSource(
         file ? { file } : { url },
         {
@@ -160,6 +163,8 @@ export function renderImport(container: HTMLElement): void {
         }
       )
 
+      if (scope?.aborted) return
+      clearPendingBuild()
       if (result.status === 'ready' && result.tree?.domainId) {
         finishDomainBuildJobSuccess({
           domainId: result.tree.domainId,
@@ -180,6 +185,7 @@ export function renderImport(container: HTMLElement): void {
       finishDomainBuildJobError(msg)
       errEl.innerHTML = `<div class="alert alert-error">${escapeHtml(msg)}</div>`
     } catch (e) {
+      if (scope?.aborted) return
       if (await tryRecoverFromQuotaError(e)) {
         finishDomainBuildJobError('已取消或已配置 Key')
         clearPendingBuild()
@@ -193,7 +199,7 @@ export function renderImport(container: HTMLElement): void {
       submitting = false
       btn.disabled = false
       await setHomeBuildLoading(container, false)
-      void refreshLLMStatusAfterBusy()
+      if (!scope?.aborted) void refreshLLMStatusAfterBusy()
     }
   }
 

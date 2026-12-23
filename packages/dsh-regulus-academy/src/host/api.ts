@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import type { Academy, DomainRow } from './academy.ts'
 import { publicUser } from './academy.ts'
+import { listOpenChatSignals } from './chat-signals.ts'
 import { Coach, type CoachResult } from './coach.ts'
 import { loadCourses } from './course.ts'
 import { resolveCourseLinks } from './course-links.ts'
@@ -10,6 +11,7 @@ import type { Complete } from './llm.ts'
 import { extractJson } from './llm.ts'
 import { extractPdfText } from './pdf.ts'
 import { slugifyTopic } from './relation.ts'
+import { fetchPublicPage } from './url-guard.ts'
 import { zipResponse } from './zip.ts'
 
 export interface ApiDeps {
@@ -17,6 +19,7 @@ export interface ApiDeps {
   assetsDir: string
   complete: () => Complete
   modelName: () => string
+  defaultUserId?: () => string
 }
 
 function json(body: unknown, status = 200): Response {
@@ -30,8 +33,21 @@ function error(message: string, status = 400): Response {
   return json({ error: message }, status)
 }
 
-function userId(request: Request): string {
+function userId(request: Request, deps?: ApiDeps): string {
+  const fallback = deps?.defaultUserId?.().trim() ?? ''
+  if (fallback) {
+    if (!deps?.academy.getUser(fallback)) deps?.academy.ensureUser(fallback, '本地学习者')
+    return fallback
+  }
   return request.headers.get('x-user-id')?.trim() ?? ''
+}
+
+function planningPhase(phase: unknown): string {
+  return phase === 'planned' ? 'plan_ready' : String(phase ?? 'intake')
+}
+
+function wantsPlanUpdate(content: string): boolean {
+  return /整理|更新规划|更新方案|更新计划|重做计划|精简今日|重新规划/.test(content)
 }
 
 function domainSummary(academy: Academy, user: string, domain: DomainRow) {
@@ -111,7 +127,7 @@ export async function handleApi(
   const url = new URL(path, 'http://regulus.local')
   const route = url.pathname
   const academy = deps.academy
-  const uid = userId(request)
+  const uid = userId(request, deps)
 
   try {
     if (route === '/api/cloud/info') {
@@ -133,22 +149,35 @@ export async function handleApi(
     if (route === '/api/gateway/info') {
       return json({ enabled: false, platforms: [] })
     }
+    if (route === '/api/users/current' && method === 'GET') {
+      const user = academy.getUser(uid)
+      if (!user) return error('请先选择学习角色', 400)
+      return json(publicUser(user))
+    }
     if (route === '/api/users' && method === 'GET') {
+      if (deps.defaultUserId) {
+        const user = academy.getUser(uid)
+        return json({ users: user ? [publicUser(user)] : [] })
+      }
       return json({ users: academy.listUsers().map(publicUser) })
     }
     if (route === '/api/users' && method === 'POST') {
+      if (deps.defaultUserId) return error('嵌入模式不能新建学习角色', 403)
       const body = (await request.json()) as { displayName?: string }
       return json(publicUser(academy.createUser(String(body.displayName ?? ''))))
     }
     const userDelete = route.match(/^\/api\/users\/([^/]+)$/)
     if (userDelete && method === 'DELETE') {
+      const id = decodeURIComponent(userDelete[1])
+      if (deps.defaultUserId && id !== uid) return error('不能删除其他学习者', 403)
       const body = (await request.json()) as { confirmName?: string }
-      academy.deleteUser(decodeURIComponent(userDelete[1]), String(body.confirmName ?? ''))
+      academy.deleteUser(id, String(body.confirmName ?? ''))
       return json({ status: 'ok' })
     }
     const onboard = route.match(/^\/api\/users\/([^/]+)\/onboarding$/)
     if (onboard && method === 'POST') {
       const id = decodeURIComponent(onboard[1])
+      if (deps.defaultUserId && id !== uid) return error('不能修改其他学习者', 403)
       const body = (await request.json()) as {
         role?: string
         background?: string
@@ -206,15 +235,23 @@ export async function handleApi(
       return json(publicUser(migrateProfile(academy, uid)))
     }
     if (route === '/api/domains' && method === 'GET') {
-      if (uid) academy.seedBuiltins(uid)
+      if (uid && !deps.defaultUserId) academy.seedBuiltins(uid)
       return json({
         domains: academy.listDomains(uid).map((domain) => domainSummary(academy, uid, domain)),
       })
     }
     if (route === '/api/domains/public' && method === 'GET') {
       const courses = loadCourses(deps.assetsDir)
+      // Built-ins are seeded per learner. Open the existing tree, preserving progress.
+      const existing = new Map(
+        academy
+          .listDomains(uid)
+          .filter((d) => d.source === 'skill_pack')
+          .map((d) => [d.slug, d.id]),
+      )
       return json({
         domains: courses.map((course) => ({
+          domainId: existing.get(course.slug),
           slug: course.slug,
           name: course.title,
           description: course.description,
@@ -242,7 +279,8 @@ export async function handleApi(
     if (tree && method === 'GET') {
       const domain = academy.getDomain(uid, decodeURIComponent(tree[1]))
       if (!domain) return error('课程不存在', 404)
-      academy.touchAccess(uid, domain.id, '')
+      const node = url.searchParams.get('node') ?? ''
+      academy.touchAccess(uid, domain.id, Object.hasOwn(domain.nodes, node) ? node : '')
       return json(domain.tree)
     }
     const notes = route.match(/^\/api\/domain\/([^/]+)\/notes$/)
@@ -283,9 +321,9 @@ export async function handleApi(
       if (!domain) return error('课程不存在', 404)
       const body = (await request.json()) as { confirmName?: string }
       if (String(body.confirmName ?? '').trim() !== domain.name) {
-        return error('输入的课程名不匹配，请完整输入要移除的课程名')
+        return error('输入的课程名不匹配，请完整输入课程名')
       }
-      academy.deleteDomain(uid, domain.id)
+      academy.removeCourse(uid, domain)
       return json({ status: 'ok' })
     }
     if (route === '/api/user/progress') {
@@ -615,7 +653,9 @@ export async function handleApi(
         `SELECT id, phase FROM planning_sessions WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1`,
         [uid],
       )
-      return json(row ? { sessionId: row.id, phase: row.phase } : { sessionId: null })
+      return json(
+        row ? { sessionId: row.id, phase: planningPhase(row.phase) } : { sessionId: null },
+      )
     }
     if (route === '/api/planning/message' && method === 'POST') {
       const body = (await request.json()) as { sessionId?: string; content?: string }
@@ -677,7 +717,7 @@ export async function handleApi(
 }
 
 export async function handleSessionStream(deps: ApiDeps, request: Request): Promise<Response> {
-  const uid = userId(request)
+  const uid = userId(request, deps)
   const body = (await request.json()) as { sessionId?: string; content?: string }
   const session = deps.academy.getSession(String(body.sessionId ?? ''))
   if (!session || session.userId !== uid) return error('会话不存在', 404)
@@ -716,7 +756,7 @@ export async function handleSessionStream(deps: ApiDeps, request: Request): Prom
 }
 
 export async function handleAsideStream(deps: ApiDeps, request: Request): Promise<Response> {
-  const uid = userId(request)
+  const uid = userId(request, deps)
   const body = (await request.json()) as {
     domainId?: string
     nodeKey?: string
@@ -1240,7 +1280,7 @@ async function readSource(request: Request): Promise<{
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new Error('只支持 http 或 https 网页')
     }
-    const page = await fetch(parsed, { signal: AbortSignal.timeout(15000), redirect: 'follow' })
+    const page = await fetchPublicPage(parsed.href)
     const bytes = new Uint8Array(await page.arrayBuffer())
     if (bytes.byteLength > 2_000_000) throw new Error('网页内容过大')
     const html = new TextDecoder().decode(bytes)
@@ -1291,7 +1331,7 @@ async function startPlanning(deps: ApiDeps, userId: string, body: { forceNew?: b
     if (existing) {
       return {
         sessionId: existing.id,
-        phase: existing.phase,
+        phase: planningPhase(existing.phase),
         resumed: true,
         messages: planningMessages(deps.academy, String(existing.id)),
         plan: parsePlan(String(existing.plan_json ?? '{}')),
@@ -1304,8 +1344,13 @@ async function startPlanning(deps: ApiDeps, userId: string, body: { forceNew?: b
     `INSERT INTO planning_sessions (id, user_id, phase, created_at, updated_at) VALUES (?, ?, 'intake', ?, ?)`,
     [id, userId, created, created],
   )
+  const signals = listOpenChatSignals(deps.academy, userId)
+  const hint =
+    signals.length > 0
+      ? `日常对话里反复出现：${signals.map((item) => item.concept).join('、')}。可以问要不要从这里开始，但不要强迫。`
+      : ''
   const content = await deps.complete()(
-    '你是行动助手。先倾听学员当前卡住的事，用一两句中文邀请他继续说。不要急着给方案。',
+    `你是行动助手。先倾听学员当前卡住的事，用一两句中文邀请他继续说。不要急着给方案。${hint}`,
     [],
   )
   deps.academy.db.run(
@@ -1333,7 +1378,30 @@ async function planningMessage(deps: ApiDeps, userId: string, sessionId: string,
     [sessionId, 'user', content, stamp],
   )
   const history = planningMessages(deps.academy, sessionId)
-  const wantsPlan = /整理|方案|规划|计划/.test(content) || history.length >= 4
+  const phase = planningPhase(session.phase)
+  if (phase === 'plan_ready' && !wantsPlanUpdate(content)) {
+    const raw = await deps.complete()(
+      '你是行动助手。方案已经给出。只输出 JSON：reply。继续陪学员聊当前安排，不要重写整份计划。',
+      history.map((item) => ({
+        role: item.role === 'user' ? ('user' as const) : ('assistant' as const),
+        text: item.content,
+      })),
+    )
+    let reply = '我在听，你可以继续说。'
+    try {
+      const turn = extractJson(raw) as { reply?: string }
+      reply = String(turn.reply ?? '').trim() || reply
+    } catch {
+      reply = raw.trim() || reply
+    }
+    deps.academy.db.run(
+      'INSERT INTO planning_messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)',
+      [sessionId, 'assistant', reply, stamp],
+    )
+    return { role: 'assistant', content: reply, phase: 'plan_ready', synthesized: false }
+  }
+  const wantsPlan =
+    wantsPlanUpdate(content) || /方案|规划|计划/.test(content) || history.length >= 4
   if (!wantsPlan) {
     const raw = await deps.complete()(
       '你是行动助手。只输出 JSON：reply, ready_to_plan。继续倾听并最多追问两个问题。',
@@ -1366,7 +1434,7 @@ async function planningMessage(deps: ApiDeps, userId: string, sessionId: string,
   )
   const plan = extractJson(raw) as Record<string, unknown>
   deps.academy.db.run(
-    `UPDATE planning_sessions SET phase = 'planned', plan_json = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE planning_sessions SET phase = 'plan_ready', plan_json = ?, updated_at = ? WHERE id = ?`,
     [JSON.stringify(plan), stamp, sessionId],
   )
   const reply = String(plan.situation_summary ?? '规划已经整理好。')
@@ -1374,7 +1442,7 @@ async function planningMessage(deps: ApiDeps, userId: string, sessionId: string,
     'INSERT INTO planning_messages (session_id, role, content, created_at) VALUES (?, ?, ?, ?)',
     [sessionId, 'assistant', reply, stamp],
   )
-  return { role: 'assistant', content: reply, phase: 'planned', synthesized: true, plan }
+  return { role: 'assistant', content: reply, phase: 'plan_ready', synthesized: true, plan }
 }
 
 function planningMessages(academy: Academy, sessionId: string) {
@@ -1408,7 +1476,7 @@ function getPlanning(academy: Academy, userId: string, sessionId: string) {
   if (!session) throw new Error('会话不存在')
   return {
     sessionId: session.id,
-    phase: session.phase,
+    phase: planningPhase(session.phase),
     status: session.status,
     messages: planningMessages(academy, sessionId),
     plan: parsePlan(String(session.plan_json ?? '{}')),
@@ -1752,6 +1820,21 @@ function learningShortcuts(academy: Academy, uid: string) {
       }
     } catch {
       // 规划 JSON 损坏时跳过这条推荐
+    }
+  }
+  if (recommendations.length < 2) {
+    const signal = listOpenChatSignals(academy, uid, 1)[0]
+    if (signal) {
+      recommendations.push({
+        source: 'chat',
+        domainId: '',
+        domainName: signal.concept,
+        title: '对话里反复出现',
+        reason: `日常对话里反复碰到「${signal.concept}」`,
+        minutes: 15,
+        completed: 0,
+        nodeTotal: 0,
+      })
     }
   }
   if (recommendations.length < 2) {

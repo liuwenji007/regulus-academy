@@ -1,3 +1,4 @@
+import { embeddedSignal } from './app-hash'
 import {
   submitDomainAuditJob,
   submitDomainOptimizeJob,
@@ -22,20 +23,24 @@ export async function handleDomainAudit(
   domainName: string,
   onProgress?: (message: string) => void
 ): Promise<{ report: CourseAuditReport; auditJobId: string }> {
+  const scope = embeddedSignal()
   if (!tryStartDomainBuildJob(domainName, { kind: 'audit', domainId })) {
     throw new ApiError('已有课程任务正在进行，请稍候')
   }
   try {
     const { jobId } = await submitDomainAuditJob(domainId)
+    scope?.throwIfAborted()
     savePendingBuild({ jobId, topic: domainName, kind: 'audit', domainId })
     const report = await pollDomainAuditJob(jobId, (status) => {
       applyServerBuildProgress(status)
       onProgress?.(status.message)
     })
+    scope?.throwIfAborted()
     clearPendingBuild()
     finishDomainBuildJobSuccess({ domainId, message: '体检报告已生成' })
     return { report, auditJobId: jobId }
   } catch (e) {
+    scope?.throwIfAborted()
     clearPendingBuild()
     if (await tryRecoverFromQuotaError(e)) {
       finishDomainBuildJobError('已取消或已配置 Key')
@@ -55,16 +60,19 @@ export async function handleDomainOptimize(
   onApplied: (message?: string) => void,
   onProgress?: (message: string) => void
 ): Promise<void> {
+  const scope = embeddedSignal()
   if (!tryStartDomainBuildJob(domainName, { kind: 'optimize', domainId })) {
     throw new ApiError('已有课程任务正在进行，请稍候')
   }
   try {
     const { jobId } = await submitDomainOptimizeJob(domainId, findingIds, auditJobId)
+    scope?.throwIfAborted()
     savePendingBuild({ jobId, topic: domainName, kind: 'optimize', domainId })
     const patch = await pollDomainOptimizeJob(jobId, (status) => {
       applyServerBuildProgress(status)
       onProgress?.(status.message)
     })
+    scope?.throwIfAborted()
     clearPendingBuild()
     finishDomainBuildJobSuccess({ domainId, message: '优化方案已生成' })
     if (!patch.patches?.length) {
@@ -78,6 +86,7 @@ export async function handleDomainOptimize(
       onApplied,
     })
   } catch (e) {
+    scope?.throwIfAborted()
     clearPendingBuild()
     if (await tryRecoverFromQuotaError(e)) {
       finishDomainBuildJobError('已取消或已配置 Key')

@@ -1,3 +1,4 @@
+import { isEmbeddedApp } from '../lib/app-hash'
 import { iconHome, iconSparkles, iconTree, iconGraph, iconCourses, iconAssistant } from '../lib/icons'
 import type { LearningShortcuts, LastLessonShortcut, ShortcutRecommendation } from '../lib/api'
 
@@ -29,13 +30,17 @@ export function renderSidebar(ctx: SidebarContext): string {
 
   return `
     <aside class="sidebar" id="sidebar" aria-label="主导航">
-      <div class="sidebar-brand">
+      ${
+        isEmbeddedApp()
+          ? ''
+          : `<div class="sidebar-brand">
         <div class="sidebar-logo" aria-hidden="true">${iconSparkles()}</div>
         <div class="sidebar-brand-text">
           <span class="sidebar-brand-name">Regulus Academy</span>
           <span class="sidebar-brand-tag">AI 学习教练</span>
         </div>
-      </div>
+      </div>`
+      }
 
       <div class="sidebar-body">
         <nav class="sidebar-nav" aria-label="主导航">
@@ -77,7 +82,10 @@ export function renderSidebar(ctx: SidebarContext): string {
 
       <div class="sidebar-footer">
         <div id="sidebar-llm" class="sidebar-llm"></div>
-        <div class="sidebar-profile">
+        ${
+          isEmbeddedApp()
+            ? ''
+            : `<div class="sidebar-profile">
           <button type="button" class="sidebar-profile-btn" id="switch-profile-btn" title="切换学习角色">
             <span class="sidebar-profile-avatar" aria-hidden="true">${escapeHtml((ctx.userName ?? '?').slice(0, 1))}</span>
             <span class="sidebar-profile-body">
@@ -85,7 +93,8 @@ export function renderSidebar(ctx: SidebarContext): string {
               <span class="sidebar-profile-action">切换角色</span>
             </span>
           </button>
-        </div>
+        </div>`
+        }
       </div>
     </aside>
     <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
@@ -155,17 +164,21 @@ function renderTodaySection(
     body = recs
       .map((r) => {
         const href =
-          r.canResume && r.sessionId ? `#/coach/${r.sessionId}` : `#/tree/${r.domainId}`
+          r.source === 'chat'
+            ? `#/assistant?topic=${encodeURIComponent(r.domainName)}`
+            : r.canResume && r.sessionId
+              ? `#/coach/${r.sessionId}`
+              : `#/tree/${r.domainId}`
         const pct = r.nodeTotal > 0 ? Math.round((r.completed / r.nodeTotal) * 100) : 0
         const metaParts: string[] = []
         if (r.source === 'planning') {
           if (r.title) metaParts.push(r.title)
           else if (r.nodeTitle) metaParts.push(r.nodeTitle)
           if (r.minutes && r.minutes > 0) metaParts.push(`约 ${r.minutes} 分钟`)
-        } else if (r.source === 'gap') {
+        } else if (r.source === 'gap' || r.source === 'chat') {
           if (r.reason) metaParts.push(r.reason)
           else if (r.nodeTitle) metaParts.push(r.nodeTitle)
-          else metaParts.push('补知识缺口')
+          else metaParts.push(r.source === 'chat' ? '对话里反复出现' : '补知识缺口')
         } else {
           metaParts.push(`${r.completed}/${r.nodeTotal} 节点 · ${pct}%`)
         }
@@ -174,7 +187,9 @@ function renderTodaySection(
             ? `<span class="sidebar-rec-badge">今日</span>`
             : r.source === 'gap'
               ? `<span class="sidebar-rec-badge sidebar-rec-badge--gap">缺口</span>`
-              : ''
+              : r.source === 'chat'
+                ? `<span class="sidebar-rec-badge">对话</span>`
+                : ''
         return `
           <a href="${href}" class="sidebar-tree-item" data-nav="tree">
             <span class="sidebar-tree-item-icon">${iconTree()}</span>

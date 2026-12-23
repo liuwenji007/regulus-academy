@@ -1,4 +1,10 @@
+import { apiFetch } from './api-fetch'
+import { embeddedSignal, isEmbeddedApp } from './app-hash'
 import { getActiveUserId } from './profile'
+
+function requestUserId(): string {
+  return isEmbeddedApp() ? '' : getActiveUserId()
+}
 
 const API_BASE = ''
 
@@ -92,6 +98,7 @@ export interface CourseLinks {
 }
 
 export interface PublicDomainEntry {
+  domainId?: string
   slug: string
   name: string
   description: string
@@ -392,8 +399,8 @@ export class SessionBusyError extends ApiError {
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const userId = getActiveUserId()
-  const res = await fetch(`${API_BASE}${path}`, {
+  const userId = requestUserId()
+  const res = await apiFetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -505,6 +512,10 @@ export async function refineUserProfile(supplement: string): Promise<UserProfile
 
 export async function migrateUserProfile(): Promise<UserProfile> {
   return request<UserProfile>('/api/users/profile/migrate', { method: 'POST' })
+}
+
+export async function getCurrentLearner(): Promise<UserProfile> {
+  return request<UserProfile>('/api/users/current')
 }
 
 export async function listUsers(): Promise<UserProfile[]> {
@@ -678,8 +689,11 @@ export async function pollDomainJob(
   timeoutMessage = '任务超时，请稍后刷新查看是否已完成'
 ): Promise<DomainBuildJobPoll> {
   const started = Date.now()
+  const scope = embeddedSignal()
   for (;;) {
+    scope?.throwIfAborted()
     const status = await getDomainBuildJobStatus(jobId)
+    scope?.throwIfAborted()
     onUpdate?.(status)
     if (status.status === 'done' || status.status === 'failed') {
       return status
@@ -719,7 +733,9 @@ export async function buildDomain(
     onJobAccepted?: (jobId: string) => void
   }
 ): Promise<BuildDomainResult> {
+  const scope = embeddedSignal()
   const { jobId } = await submitDomainBuildJob(name, options)
+  scope?.throwIfAborted()
   options?.onJobAccepted?.(jobId)
   return pollDomainBuildJob(jobId, options?.onProgress)
 }
@@ -728,7 +744,7 @@ export async function submitDomainBuildFromSource(
   input: { file?: File; url?: string },
   options?: { name?: string; goal?: string; force?: boolean }
 ): Promise<{ jobId: string }> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   let res: Response
   if (input.file) {
     const form = new FormData()
@@ -736,13 +752,13 @@ export async function submitDomainBuildFromSource(
     if (options?.name?.trim()) form.append('name', options.name.trim())
     if (options?.goal?.trim()) form.append('goal', options.goal.trim())
     if (options?.force) form.append('force', 'true')
-    res = await fetch(`${API_BASE}/api/domain/build/from-source`, {
+    res = await apiFetch(`${API_BASE}/api/domain/build/from-source`, {
       method: 'POST',
       headers: userId ? { 'X-User-Id': userId } : {},
       body: form,
     })
   } else if (input.url?.trim()) {
-    res = await fetch(`${API_BASE}/api/domain/build/from-source`, {
+    res = await apiFetch(`${API_BASE}/api/domain/build/from-source`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -786,7 +802,9 @@ export async function buildDomainFromSource(
     onJobAccepted?: (jobId: string) => void
   }
 ): Promise<BuildDomainResult> {
+  const scope = embeddedSignal()
   const { jobId } = await submitDomainBuildFromSource(input, options)
+  scope?.throwIfAborted()
   options?.onJobAccepted?.(jobId)
   return pollDomainBuildJob(jobId, options?.onProgress)
 }
@@ -819,6 +837,7 @@ export async function extendDomain(
     onJobAccepted?: (jobId: string) => void
   }
 ): Promise<ExtendDomainResult> {
+  const scope = embeddedSignal()
   const data = await request<{ status?: string; jobId?: string }>(
     `/api/domain/${encodeURIComponent(domainId)}/extend`,
     {
@@ -832,6 +851,7 @@ export async function extendDomain(
   if (data.status !== 'accepted' || !data.jobId) {
     throw new ApiError('扩展任务创建失败')
   }
+  scope?.throwIfAborted()
   options?.onJobAccepted?.(data.jobId)
   const status = await pollDomainJob(
     data.jobId,
@@ -847,8 +867,9 @@ export async function extendDomain(
   return status.result as unknown as ExtendDomainResult
 }
 
-export async function getDomainTree(domainId: string): Promise<KnowledgeTree> {
-  return request<KnowledgeTree>(`/api/domain/${domainId}/tree`)
+export async function getDomainTree(domainId: string, nodeKey?: string): Promise<KnowledgeTree> {
+  const query = nodeKey && isEmbeddedApp() ? `?node=${encodeURIComponent(nodeKey)}` : ''
+  return request<KnowledgeTree>(`/api/domain/${domainId}/tree${query}`)
 }
 
 export async function getCourseLinks(domainId: string): Promise<CourseLinks> {
@@ -903,7 +924,7 @@ function parseDispositionFilename(disposition: string, fallback: string): string
 }
 
 export async function exportCoachSkillZip(): Promise<string> {
-  const res = await fetch(`${API_BASE}/api/coach/export`)
+  const res = await apiFetch(`${API_BASE}/api/coach/export`)
   if (!res.ok) {
     throw new ApiError(`下载失败 (${res.status})`)
   }
@@ -955,7 +976,7 @@ export async function detectCLIPlatform(): Promise<string> {
 
 export async function exportCoachCLI(platform?: string): Promise<string> {
   const p = platform ?? (await detectCLIPlatform())
-  const res = await fetch(`${API_BASE}/api/coach/cli?platform=${encodeURIComponent(p)}`)
+  const res = await apiFetch(`${API_BASE}/api/coach/cli?platform=${encodeURIComponent(p)}`)
   if (!res.ok) {
     throw new ApiError(`CLI 下载失败 (${res.status})，请从 GitHub Releases 获取`)
   }
@@ -972,8 +993,8 @@ export async function exportCoachCLI(platform?: string): Promise<string> {
 }
 
 export async function exportDomainZip(domainId: string): Promise<SkillExportMeta> {
-  const userId = getActiveUserId()
-  const res = await fetch(`${API_BASE}/api/domain/${domainId}/export`, {
+  const userId = requestUserId()
+  const res = await apiFetch(`${API_BASE}/api/domain/${domainId}/export`, {
     headers: userId ? { 'X-User-Id': userId } : {},
   })
   if (!res.ok) {
@@ -999,8 +1020,8 @@ export async function exportDomainZip(domainId: string): Promise<SkillExportMeta
 
 /** 导出 Obsidian vault zip，触发浏览器下载，返回文件名 */
 export async function exportDomainVault(domainId: string): Promise<string> {
-  const userId = getActiveUserId()
-  const res = await fetch(`${API_BASE}/api/domain/${domainId}/export/vault`, {
+  const userId = requestUserId()
+  const res = await apiFetch(`${API_BASE}/api/domain/${domainId}/export/vault`, {
     headers: userId ? { 'X-User-Id': userId } : {},
   })
   if (!res.ok) {
@@ -1259,8 +1280,8 @@ export async function sendMessageStream(
   content: string,
   handlers?: SendMessageStreamHandlers
 ): Promise<MessageResponse> {
-  const userId = getActiveUserId()
-  const res = await fetch(`${API_BASE}/api/session/message/stream`, {
+  const userId = requestUserId()
+  const res = await apiFetch(`${API_BASE}/api/session/message/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -1643,18 +1664,18 @@ export async function addDomainSource(
   domainId: string,
   input: { file?: File; url?: string; text?: string; name?: string }
 ): Promise<DomainSourceMeta[]> {
-  const userId = getActiveUserId()
+  const userId = requestUserId()
   let res: Response
   if (input.file) {
     const form = new FormData()
     form.append('file', input.file)
-    res = await fetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
+    res = await apiFetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
       method: 'POST',
       headers: userId ? { 'X-User-Id': userId } : {},
       body: form,
     })
   } else {
-    res = await fetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
+    res = await apiFetch(`${API_BASE}/api/domain/${encodeURIComponent(domainId)}/sources`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1696,8 +1717,8 @@ export async function asideAskStream(
   },
   handlers?: AsideAskStreamHandlers
 ): Promise<string> {
-  const userId = getActiveUserId()
-  const res = await fetch(`${API_BASE}/api/aside/ask/stream`, {
+  const userId = requestUserId()
+  const res = await apiFetch(`${API_BASE}/api/aside/ask/stream`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

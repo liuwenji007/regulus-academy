@@ -1,3 +1,5 @@
+import { isEmbeddedApp } from '../lib/app-hash'
+import { embeddedTopics } from '../components/embedded-home'
 import { getPublicDomains, ApiError } from '../lib/api'
 import { setBreadcrumb, updateSidebar } from '../components/layout'
 import { fetchCloudInfo, isCloudDeployment } from '../lib/cloud'
@@ -77,7 +79,7 @@ async function loadCatalog(
       `
       return
     }
-    el.innerHTML = `<div class="public-grid">${domains.map(renderPublicCard).join('')}</div>`
+    el.innerHTML = isEmbeddedApp() ? embeddedTopics(domains) : `<div class="public-grid">${domains.map(renderPublicCard).join('')}</div>`
     bindPublicDomainStarts(el, { errEl, toastEl, pageContainer })
   } catch (e) {
     el.innerHTML = ''

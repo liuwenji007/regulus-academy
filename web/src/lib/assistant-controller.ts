@@ -22,7 +22,7 @@ import {
   type AssistantViewState,
 } from './assistant-render'
 import { isAssistantRoute } from './assistant-route'
-import { navigateHash } from './navigate'
+import { navigateHash, replaceAppHash } from './navigate'
 import { startNodeSession } from './start-node-session'
 
 export class AssistantController {
@@ -220,6 +220,14 @@ export class AssistantController {
     if (input) input.value = ''
   }
 
+  async applySuggestedTopic(topic: string): Promise<void> {
+    const concept = topic.trim()
+    if (!concept) return
+    const already = this.state.messages.some((item) => item.content.includes(concept))
+    if (already) return
+    await this.submitText(`我想先弄清「${concept}」`)
+  }
+
   private async submitText(text: string): Promise<void> {
     if (this.state.sending || !this.isAlive() || !isAssistantRoute()) return
     const uid = getActiveUserId()
@@ -231,7 +239,9 @@ export class AssistantController {
       return
     }
     this.state.sending = true
-    this.state.synthesizing = text.includes('整理') || text.includes('方案') || this.state.phase === 'plan_ready'
+    const updatePlan = /整理|更新规划|更新方案|更新计划|重做计划|精简今日|重新规划/.test(text)
+    this.state.synthesizing =
+      updatePlan || (this.state.phase !== 'plan_ready' && /方案|规划|计划/.test(text))
     this.state.error = ''
     this.emit()
     if (!this.isAlive()) return
@@ -337,8 +347,8 @@ export class AssistantController {
           plan: started.plan ?? null,
         }
         const assistantHash = `#/assistant/${sid}`
-        if (sid && currentHash().startsWith('#/assistant') && currentHash() !== assistantHash) {
-          history.replaceState(null, '', `${location.pathname}${location.search}${assistantHash}`)
+        if (sid && currentHash().startsWith('#/assistant')) {
+          replaceAppHash(assistantHash)
         }
       }
 

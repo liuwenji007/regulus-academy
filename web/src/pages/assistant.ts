@@ -78,6 +78,7 @@ export async function renderAssistant(container: HTMLElement, sessionId?: string
   const hashQuery = currentHash().includes('?') ? currentHash().split('?')[1] : ''
   const params = new URLSearchParams(hashQuery)
   const forceNew = params.get('new') === '1'
+  const topic = params.get('topic')?.trim() ?? ''
 
   container.innerHTML = assistantLoadingHtml('准备好后，随便说说你现在的情况')
   assistantControllers.delete(container)
@@ -104,6 +105,7 @@ export async function renderAssistant(container: HTMLElement, sessionId?: string
     if (!stale()) ctrl.paint()
   })
   ctrl.paint()
+  if (topic) await ctrl.applySuggestedTopic(topic)
 }
 
 export async function renderAssistantEntry(container: HTMLElement): Promise<void> {

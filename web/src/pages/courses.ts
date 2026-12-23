@@ -1,7 +1,7 @@
 import { getDomains, ApiError, type DomainSummary } from '../lib/api'
 import { iconTree, iconChevronRight, iconRefresh, iconTrash, iconMore } from '../lib/icons'
 import { setBreadcrumb, updateSidebar } from '../components/layout'
-import { showDomainConfirm } from '../components/domain-confirm'
+import { removalLabel, showDomainConfirm } from '../components/domain-confirm'
 import { mountDomainFieldPicker } from '../components/domain-field'
 import { handleDomainDelete, handleDomainRegenerate } from '../lib/domain-actions'
 import { PRESET_FIELDS, UNCLASSIFIED_FIELD } from '../lib/constellation-packing'
@@ -186,6 +186,7 @@ function bindCourseCards(el: HTMLElement, courses: DomainSummary[], reload: () =
           domainId: id,
           domainName: course.name,
           action: 'delete',
+          source: course.source,
         })
         if (!outcome.ok) return
         if (outcome.action === 'delete') {
@@ -251,7 +252,7 @@ function renderCourseCard(c: DomainSummary): string {
           </button>
           <button type="button" class="course-card-menu-item course-card-menu-item--danger" data-action="delete" role="menuitem">
             <span class="course-card-menu-icon" aria-hidden="true">${iconTrash()}</span>
-            移除课程
+            ${removalLabel(c.source)}
           </button>
         </div>
       </div>

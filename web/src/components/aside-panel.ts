@@ -13,6 +13,7 @@ import {
   type KnowledgeGapItem,
   type SourceCitation,
 } from '../lib/api'
+import { isEmbeddedApp } from '../lib/app-hash'
 import { renderMarkdown } from '../lib/markdown'
 import { iconPanelRight, iconSparkles, iconX } from '../lib/icons'
 
@@ -50,6 +51,17 @@ function esc(s: string): string {
   const d = document.createElement('div')
   d.textContent = s
   return d.innerHTML
+}
+
+export function unmountAsidePanel(): void {
+  rootEl = null
+  open = false
+  activeTab = 'chat'
+  lessonCtx = {}
+  bubbles = []
+  terms = []
+  gaps = []
+  busy = webSearchOn = searchEnabled = courseHasSources = false
 }
 
 /** 挂载到 app-shell；只调用一次，跨路由存活 */
@@ -168,7 +180,8 @@ function formatCardLocal(item: AsideTermItem): string {
 
 export function setAsideOpen(next: boolean): void {
   open = next
-  const shell = document.getElementById('app-shell')
+  const shell = rootEl?.closest('.app-shell')
+  shell?.querySelector('#header-aside-btn')?.setAttribute('aria-expanded', String(open))
   shell?.classList.toggle('aside-open', open)
   const panel = rootEl?.querySelector<HTMLElement>('#aside-panel')
   const backdrop = rootEl?.querySelector<HTMLElement>('#aside-backdrop')
@@ -177,7 +190,7 @@ export function setAsideOpen(next: boolean): void {
     else panel.setAttribute('hidden', '')
   }
   if (backdrop) {
-    if (open && window.matchMedia('(max-width: 900px)').matches) backdrop.removeAttribute('hidden')
+    if (open) backdrop.removeAttribute('hidden')
     else backdrop.setAttribute('hidden', '')
   }
   if (open) {
@@ -506,6 +519,7 @@ export function bindAsideToggle(shell: HTMLElement): void {
       toggleAsidePanel()
     }
   })
+  if (isEmbeddedApp()) return // DSH owns global keyboard shortcuts.
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       const tag = (e.target as HTMLElement)?.tagName

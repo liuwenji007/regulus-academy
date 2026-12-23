@@ -1,5 +1,6 @@
 import { asideExplainSelection } from '../components/aside-panel'
 import type { AsideIntent } from '../lib/api'
+import { overlayHost } from '../lib/overlay-host'
 
 let bubbleEl: HTMLDivElement | null = null
 let boundRoot: HTMLElement | null = null
@@ -8,8 +9,14 @@ let hideTimer: number | null = null
 /** document 级监听是否已挂上（与容器标记分开，避免只护容器、document 泄漏/重复） */
 let docListenersBound = false
 
+export function resetSelectionBubble(): void {
+  bubbleEl?.remove()
+  bubbleEl = null
+}
+
 function ensureBubble(): HTMLDivElement {
-  if (bubbleEl) return bubbleEl
+  if (bubbleEl?.isConnected) return bubbleEl
+  resetSelectionBubble()
   bubbleEl = document.createElement('div')
   bubbleEl.className = 'aside-selection-bubble'
   bubbleEl.hidden = true
@@ -18,7 +25,7 @@ function ensureBubble(): HTMLDivElement {
     <button type="button" data-intent="reading">怎么读</button>
     <button type="button" data-intent="expand">展开讲</button>
   `
-  document.body.appendChild(bubbleEl)
+  overlayHost().appendChild(bubbleEl)
 
   bubbleEl.addEventListener('mousedown', (e) => {
     // 防止点击按钮时清掉 selection
@@ -78,9 +85,11 @@ function showBubbleForSelection(): void {
   const el = ensureBubble()
   el.dataset.selection = text
   el.hidden = false
-  const top = rect.top + window.scrollY - el.offsetHeight - 8
-  let left = rect.left + window.scrollX + rect.width / 2 - el.offsetWidth / 2
-  left = Math.max(8, Math.min(left, window.innerWidth - el.offsetWidth - 8))
+  const host = overlayHost()
+  const hostRect = host.getBoundingClientRect()
+  const top = rect.top - hostRect.top + host.scrollTop - el.offsetHeight - 8
+  let left = rect.left - hostRect.left + host.scrollLeft + rect.width / 2 - el.offsetWidth / 2
+  left = Math.max(8, Math.min(left, host.clientWidth - el.offsetWidth - 8))
   el.style.top = `${Math.max(8, top)}px`
   el.style.left = `${left}px`
 }

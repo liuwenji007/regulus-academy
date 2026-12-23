@@ -113,11 +113,20 @@ export class Academy {
     const name = displayName.trim()
     if (!name) throw new Error('请填写名字')
     const id = randomUUID()
-    const created = nowIso()
+    return this.ensureUser(id, name)
+  }
+
+  ensureUser(id: string, displayName: string): UserRow {
+    const existing = this.getUser(id)
+    if (existing) {
+      this.seedBuiltins(id)
+      return existing
+    }
+    const name = displayName.trim() || '本地学习者'
     this.db.run('INSERT INTO users (id, display_name, created_at) VALUES (?, ?, ?)', [
       id,
       name,
-      created,
+      nowIso(),
     ])
     this.seedBuiltins(id)
     return this.getUser(id)!
@@ -216,6 +225,47 @@ export class Academy {
       [userId, id, id],
     )
     return row ? domainFrom(row) : undefined
+  }
+
+  removeCourse(userId: string, domain: DomainRow): void {
+    const params = [userId, domain.id]
+    const reset = domain.source === 'skill_pack'
+    this.db.sql.exec('BEGIN')
+    try {
+      this.db.run(
+        'DELETE FROM session_messages WHERE session_id IN (SELECT id FROM sessions WHERE user_id = ? AND domain_id = ?)',
+        params,
+      )
+      const tables = [
+        'sessions',
+        'user_progress',
+        'mistakes',
+        'aside_messages',
+        'user_domain_access',
+        'knowledge_gaps',
+      ]
+      if (!reset) {
+        tables.push(
+          'node_notes',
+          'term_cards',
+          'domain_sources',
+          'user_domain_profiles',
+          'domain_build_jobs',
+        )
+        this.db.run(
+          "UPDATE knowledge_gaps SET matched_domain_id = '', matched_node_key = '' WHERE user_id = ? AND matched_domain_id = ?",
+          params,
+        )
+      }
+      for (const table of tables) {
+        this.db.run(`DELETE FROM ${table} WHERE user_id = ? AND domain_id = ?`, params)
+      }
+      if (!reset) this.deleteDomain(userId, domain.id)
+      this.db.sql.exec('COMMIT')
+    } catch (error) {
+      this.db.sql.exec('ROLLBACK')
+      throw error
+    }
   }
 
   deleteDomain(userId: string, id: string): void {
