@@ -318,8 +318,7 @@ export class Coach {
       if (exercise.wrongAttempts >= 2) {
         this.academy.saveSession(session)
         const next = await this.startExercise(session, true, stream)
-        next.content = `${feedback}\n\n---\n\n${next.content}`
-        return next
+        return this.attachFeedback(session, next, feedback, '\n\n---\n\n')
       }
       session.phase = 'exercise'
       this.academy.saveSession(session)
@@ -342,8 +341,7 @@ export class Coach {
     if (decision.defer) {
       this.academy.saveSession(session)
       const next = await this.startExercise(session, false, stream)
-      next.content = `${feedback}\n\n${next.content}`
-      return next
+      return this.attachFeedback(session, next, feedback)
     }
     return this.confirmMastery(session, feedback, stream)
   }
@@ -409,8 +407,7 @@ export class Coach {
       }
       if (!chainOnFail) return this.finish(session, feedback, session.phase)
       const next = await this.startExercise(session, false, stream)
-      next.content = `${feedback}\n\n${next.content}`
-      return next
+      return this.attachFeedback(session, next, feedback)
     } catch {
       return this.finish(
         session,
@@ -521,6 +518,17 @@ export class Coach {
     session.contextJson = JSON.stringify(ctx)
     this.academy.saveSession(session)
     return this.reply(session, '回到讲解', '学员没听懂。针对刚才的卡点再讲一次，不要出题。', stream)
+  }
+
+  private attachFeedback(
+    session: SessionRow,
+    next: CoachResult,
+    feedback: string,
+    separator = '\n\n',
+  ): CoachResult {
+    next.content = `${feedback}${separator}${next.content}`
+    this.academy.replaceLastAssistant(session.id, next.content)
+    return next
   }
 
   private finish(

@@ -84,6 +84,17 @@ async function startOrResumeSession(
   const existing = academy.latestSession(uid, domain.id, nodeKey)
   if (existing) {
     academy.touchAccess(uid, domain.id, nodeKey)
+    if (existing.phase !== 'completed' && academy.messages(existing.id).length === 0) {
+      const coach = new Coach(academy, deps.assetsDir, deps.complete())
+      const content = await coach.begin(existing)
+      return {
+        sessionId: existing.id,
+        nodeKey,
+        domainId: domain.id,
+        phase: 'explain',
+        content,
+      }
+    }
     return {
       sessionId: existing.id,
       nodeKey,
@@ -373,9 +384,14 @@ export async function handleApi(
     }
     const sessionGet = route.match(/^\/api\/session\/([^/]+)$/)
     if (sessionGet && method === 'GET') {
-      const session = academy.getSession(decodeURIComponent(sessionGet[1]))
+      let session = academy.getSession(decodeURIComponent(sessionGet[1]))
       if (!session || session.userId !== uid) return error('会话不存在', 404)
       academy.touchAccess(uid, session.domainId, session.nodeKey)
+      if (session.phase !== 'completed' && academy.messages(session.id).length === 0) {
+        const coach = new Coach(academy, deps.assetsDir, deps.complete())
+        await coach.begin(session)
+        session = academy.getSession(session.id) ?? session
+      }
       const domain = academy.getDomain(uid, session.domainId)
       const ctx = JSON.parse(session.contextJson || '{}') as {
         exercise?: {
@@ -423,7 +439,12 @@ export async function handleApi(
       const nodeKey = url.searchParams.get('nodeKey') ?? ''
       if (!domainId || !nodeKey) return error('domainId 和 nodeKey 不能为空')
       const session = academy.latestSession(uid, domainId, nodeKey)
-      if (!session) return json({ sessionId: null })
+      if (
+        !session ||
+        (session.phase !== 'completed' && academy.messages(session.id).length === 0)
+      ) {
+        return json({ sessionId: null })
+      }
       return json({
         sessionId: session.id,
         phase: session.phase,
@@ -1699,6 +1720,7 @@ function lastLessonFromSession(
 ) {
   const domain = academy.getDomain(session.userId, session.domainId)
   const lit = session.phase === 'completed' || session.status === 'completed'
+  const started = academy.messages(session.id).length > 0
   return {
     domainId: session.domainId,
     domainName: domain?.name ?? '',
@@ -1708,7 +1730,7 @@ function lastLessonFromSession(
     phase: session.phase,
     status: lit ? 'completed' : session.status,
     lastActiveAt: session.updatedAt,
-    canResume: session.status === 'active' && !lit,
+    canResume: session.status === 'active' && !lit && started,
   }
 }
 

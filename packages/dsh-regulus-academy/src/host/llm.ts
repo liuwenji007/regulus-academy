@@ -5,6 +5,13 @@ export interface ModelSelection {
   model: string
 }
 
+export interface LlmStreamChunk {
+  type: string
+  text?: string
+  block?: { type: string; text?: string }
+  reason?: { kind?: string; failure?: { message?: string; code?: string } }
+}
+
 export interface LlmRuntime {
   stream: (options: {
     provider: string
@@ -12,7 +19,7 @@ export interface LlmRuntime {
     system?: string
     messages: unknown[]
     temperature?: number
-  }) => AsyncIterable<{ type: string; text?: string }>
+  }) => AsyncIterable<LlmStreamChunk>
 }
 
 export type Complete = (
@@ -33,20 +40,39 @@ function message(role: 'user' | 'assistant', text: string, model: ModelSelection
   }
 }
 
+function finishError(chunk: LlmStreamChunk): Error | undefined {
+  if (chunk.type !== 'finish') return
+  const kind = chunk.reason?.kind
+  if (kind !== 'error' && kind !== 'aborted') return
+  const message = chunk.reason?.failure?.message?.trim()
+  return new Error(message || (kind === 'aborted' ? '模型调用已取消' : '模型调用失败'))
+}
+
 export function completer(llm: LlmRuntime, model: ModelSelection): Complete {
   return async (system, history, onDelta) => {
     let text = ''
+    const turns =
+      history.length > 0 ? history : [{ role: 'user' as const, text: '请按上述说明完成。' }]
     const stream = llm.stream({
       provider: model.provider,
       model: model.model,
       system,
       temperature: 0.4,
-      messages: history.map((item) => message(item.role, item.text, model)),
+      messages: turns.map((item) => message(item.role, item.text, model)),
     })
     for await (const chunk of stream) {
+      const failed = finishError(chunk)
+      if (failed) throw failed
       if (chunk.type === 'text-delta' && chunk.text) {
         text += chunk.text
         onDelta?.(chunk.text)
+      } else if (
+        !text &&
+        chunk.type === 'block-end' &&
+        chunk.block?.type === 'text' &&
+        chunk.block.text
+      ) {
+        text += chunk.block.text
       }
     }
     const trimmed = text.trim()

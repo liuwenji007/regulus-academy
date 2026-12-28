@@ -537,6 +537,13 @@ export class Academy {
     this.db.run('UPDATE sessions SET updated_at = ? WHERE id = ?', [nowIso(), sessionId])
   }
 
+  replaceLastAssistant(sessionId: string, content: string): void {
+    const last = this.messages(sessionId).at(-1)
+    if (!last || last.role !== 'assistant') throw new Error('没有可更新的教练回复')
+    this.db.run('UPDATE session_messages SET content = ? WHERE id = ?', [content, last.id])
+    this.db.run('UPDATE sessions SET updated_at = ? WHERE id = ?', [nowIso(), sessionId])
+  }
+
   messages(sessionId: string): MessageRow[] {
     return this.db
       .all<Record<string, unknown>>(
